@@ -5,6 +5,7 @@
 #include <datadog/http_client.h>
 #include <datadog/logger.h>
 #include <datadog/telemetry/configuration.h>
+#include <datadog/telemetry/metric_registry.h>
 #include <datadog/telemetry/metrics.h>
 #include <datadog/tracer_signature.h>
 
@@ -98,11 +99,39 @@ void error(std::string message, std::string stacktrace);
 
 }  // namespace log
 
+namespace details {
+
+// The metric registry, or null if telemetry metrics are disabled.
+MetricRegistry* metric_registry();
+
+// Calls `create` with the metric registry or the no-op registry.
+template <typename Create>
+auto create_handle(const Create& create) {
+  if (MetricRegistry* registry = metric_registry()) return create(*registry);
+  return create(NoopMetricRegistry{});
+}
+
+}  // namespace details
+
 // The `counter` namespace provides functions to track values.
 // Counters can be useful for tracking the total number of an event occurring
 // in one time interval. For example, the amount of requests, errors or jobs
 // processed every 10 seconds.
 namespace counter {
+
+// Creates a counter recorder. Call after `telemetry::init()`. Returns a
+// no-op when telemetry metrics are disabled.
+//
+// @param `metric` the counter.
+// @param `fixed_tags` tags sent with every point, as "name:value".
+template <typename Tags = details::NoTags>
+std::shared_ptr<MetricRecorder<Tags>> create(
+    Counter metric, std::vector<std::string> fixed_tags = {}) {
+  return details::create_handle([&](auto&& registry) {
+    return registry.template counter<Tags>(std::move(metric),
+                                           std::move(fixed_tags));
+  });
+}
 
 void increment(const Counter& counter);
 
@@ -124,6 +153,20 @@ void set(const Counter& counter, const std::vector<std::string>& tags,
 // one time interval. For example, the number of requests per second.
 namespace rate {
 
+// Creates a rate recorder. Call after `telemetry::init()`. Returns a
+// no-op when telemetry metrics are disabled.
+//
+// @param `metric` the rate.
+// @param `fixed_tags` tags sent with every point, as "name:value".
+template <typename Tags = details::NoTags>
+std::shared_ptr<MetricRecorder<Tags>> create(
+    Rate metric, std::vector<std::string> fixed_tags = {}) {
+  return details::create_handle([&](auto&& registry) {
+    return registry.template rate<Tags>(std::move(metric),
+                                        std::move(fixed_tags));
+  });
+}
+
 void set(const Rate& rate, uint64_t value);
 
 void set(const Rate& rate, const std::vector<std::string>&, uint64_t value);
@@ -134,6 +177,20 @@ void set(const Rate& rate, const std::vector<std::string>&, uint64_t value);
 // Distribution can be useful for tracking things like response times or
 // payload sizes.
 namespace distribution {
+
+// Creates a distribution recorder, sent as DDSketches. Call after
+// `telemetry::init()`. Returns a no-op when telemetry metrics are disabled.
+//
+// @param `metric` the distribution.
+// @param `fixed_tags` tags sent with every series, as "name:value".
+template <typename Tags = details::NoTags>
+std::shared_ptr<MetricRecorder<Tags>> create(
+    Distribution metric, std::vector<std::string> fixed_tags = {}) {
+  return details::create_handle([&](auto&& registry) {
+    return registry.template distribution<Tags>(std::move(metric),
+                                                std::move(fixed_tags));
+  });
+}
 
 void add(const Distribution& distribution, uint64_t value);
 

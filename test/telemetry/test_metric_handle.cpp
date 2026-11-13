@@ -1,4 +1,4 @@
-#include <datadog/telemetry/metric_handle.h>
+#include <datadog/telemetry/metric_registry.h>
 
 #include <map>
 
@@ -128,7 +128,7 @@ METRIC_HANDLE_TEST("tag string views survive table growth") {
 }
 
 METRIC_HANDLE_TEST("a counter without tags has one series") {
-  details::MetricRegistry registry;
+  MetricRegistry registry;
   const auto requests = registry.counter({"requests", "tracers", true},
                                          {"integration_name:datadog"});
   requests->record({}, 1);
@@ -143,7 +143,7 @@ METRIC_HANDLE_TEST("a counter without tags has one series") {
 }
 
 METRIC_HANDLE_TEST("each combination of tag values is a series") {
-  details::MetricRegistry registry;
+  MetricRegistry registry;
   const auto requests = registry.counter<RequestTags>(
       {"waf.requests", "appsec", true}, {"waf_version:1.30.1"});
   RequestTags tags;
@@ -167,7 +167,7 @@ METRIC_HANDLE_TEST("each combination of tag values is a series") {
 
 METRIC_HANDLE_TEST(
     "optional strings distinguish absent, empty, and nonempty tags") {
-  details::MetricRegistry registry;
+  MetricRegistry registry;
   const auto requests =
       registry.counter<OptionalStringTags>({"waf.requests", "appsec", true});
   requests->record({}, 1);
@@ -186,7 +186,7 @@ METRIC_HANDLE_TEST(
 }
 
 METRIC_HANDLE_TEST("a registry collects counters with different tag structs") {
-  details::MetricRegistry registry;
+  MetricRegistry registry;
   const auto sizes = registry.counter<SizeTags>({"sizes", "appsec", true});
   const auto levels = registry.counter<LevelTags>({"levels", "appsec", true});
   sizes->record({Size::SMALL}, 2);
@@ -197,7 +197,7 @@ METRIC_HANDLE_TEST("a registry collects counters with different tag structs") {
 }
 
 METRIC_HANDLE_TEST("a dropped handle is forgotten") {
-  details::MetricRegistry registry;
+  MetricRegistry registry;
   auto requests =
       registry.counter({"requests", "tracers", true}, {"version:1"});
   requests->record({}, 1);
@@ -208,7 +208,7 @@ METRIC_HANDLE_TEST("a dropped handle is forgotten") {
 }
 
 METRIC_HANDLE_TEST("a rate keeps its last value") {
-  details::MetricRegistry registry;
+  MetricRegistry registry;
   const auto rate = registry.rate({"spans", "tracers", true});
   rate->record({}, 5);
   rate->record({}, 3);
@@ -216,7 +216,7 @@ METRIC_HANDLE_TEST("a rate keeps its last value") {
 }
 
 METRIC_HANDLE_TEST("a distribution has one sketch per series") {
-  details::MetricRegistry registry;
+  MetricRegistry registry;
   const auto duration =
       registry.distribution<RequestTags>({"waf.duration", "appsec", true});
   RequestTags tags;
@@ -234,7 +234,7 @@ METRIC_HANDLE_TEST("a distribution has one sketch per series") {
 }
 
 METRIC_HANDLE_TEST("an enum value without a name is dropped") {
-  details::MetricRegistry registry;
+  MetricRegistry registry;
   const auto bodies = registry.counter<SizeTags>({"bodies", "appsec", true});
   bodies->record({Size::LARGE}, 1);
   bodies->record({Size::UNNAMED}, 1);
@@ -243,7 +243,7 @@ METRIC_HANDLE_TEST("an enum value without a name is dropped") {
 }
 
 METRIC_HANDLE_TEST("an optional enum value without a name is dropped") {
-  details::MetricRegistry registry;
+  MetricRegistry registry;
   const auto hits = registry.counter<LevelTags>({"hits", "appsec", true});
   hits->record({}, 1);
   hits->record({Level::HIGH}, 1);

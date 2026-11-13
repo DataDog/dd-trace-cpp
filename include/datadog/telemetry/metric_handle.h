@@ -10,6 +10,7 @@
 //     | creates (counter(), rate(), distribution())
 //     v
 //   MetricHandle<Metric, Tags, Store> -|> MetricBase<Metric>
+//                                    -|> MetricRecorder<Tags>
 //     |  (CounterHandle, RateHandle, DistributionHandle)
 //     | owns metric_, fixed_tags_
 //     | owns tag_codecs_: vector<TagCodecInfo>
@@ -27,19 +28,34 @@
 //   SeriesId -> Value
 //
 // `test/telemetry/test_metric_handle.cpp` has examples.
-//
-// `Telemetry` does not collect these handles yet.
 
 #include <datadog/telemetry/metric_tags.h>
 #include <datadog/telemetry/metrics.h>
 
-#include <algorithm>
 #include <mutex>
 #include <unordered_map>
 
 namespace datadog::telemetry {
 
+class MetricRegistry;
+
+// Records a point with the metric's tag schema.
+template <typename Tags>
+class MetricRecorder {
+ public:
+  virtual void record(const Tags& tags, std::uint64_t value) = 0;
+
+ protected:
+  ~MetricRecorder() = default;
+};
+
 namespace details {
+
+template <typename Tags>
+class NoopMetricRecorder final : public MetricRecorder<Tags> {
+ public:
+  void record(const Tags&, std::uint64_t) override {}
+};
 
 // One series of a metric: the metric, the series' tags and its value.
 template <typename Metric>
@@ -48,8 +64,6 @@ struct MetricSeries {
   std::vector<std::string> tags;
   typename Metric::Value value;
 };
-
-class MetricRegistry;
 
 // The integer of each series. Counters add recorded values (additive = true);
 // rates replace the previous value (additive = false). Thread-safe.
@@ -109,15 +123,18 @@ class MetricBase {
 // A metric registered with all its tags. Only a `MetricRegistry` creates them.
 // `Store` keeps the value of each series: `record()` combines a new value into
 // it, and `take()` removes them. `record()` is thread-safe.
-template <typename Metric, typename Tags, typename Store>
-class MetricHandle final : public MetricBase<Metric> {
-  static_assert(fits_in_series_id<Tags>(),
+template <typename Metric, typename TagSchema, typename Store>
+class MetricHandle final : public MetricRecorder<TagSchema>,
+                           public MetricBase<Metric> {
+  static_assert(fits_in_series_id<TagSchema>(),
                 "Too many combinations of tag values for a 64-bit SeriesId");
   static_assert(std::is_same_v<typename Store::Value, typename Metric::Value>,
                 "The store's values must have the metric's Value type");
 
  public:
-  void record(const Tags& tags, std::uint64_t value) {
+  using Tags = TagSchema;
+
+  void record(const Tags& tags, std::uint64_t value) override {
     if (const auto series = series_id(tags)) {
       store_.record(*series, value);
     }
@@ -130,7 +147,7 @@ class MetricHandle final : public MetricBase<Metric> {
   }
 
  private:
-  friend class MetricRegistry;
+  friend class telemetry::MetricRegistry;
 
   struct TagCodecInfo {
     TagCodecInfo(std::unique_ptr<const TagCodec<Tags>>&& codec,
@@ -213,68 +230,4 @@ template <typename Tags = details::NoTags>
 using DistributionHandle =
     details::MetricHandle<Distribution, Tags, details::SeriesSketches>;
 
-namespace details {
-
-// Creates metric handles, and takes the series of those still in use. The
-// registry holds only weak references: a handle that its caller drops is
-// forgotten, with the values it recorded since the last take. Creating and
-// taking lock the registry; recording does not.
-class MetricRegistry {
- public:
-  template <typename Tags = NoTags>
-  std::shared_ptr<CounterHandle<Tags>> counter(
-      Counter metric, std::vector<std::string> fixed_tags = {}) {
-    return add<CounterHandle<Tags>>(std::move(metric), std::move(fixed_tags));
-  }
-
-  template <typename Tags = NoTags>
-  std::shared_ptr<RateHandle<Tags>> rate(
-      Rate metric, std::vector<std::string> fixed_tags = {}) {
-    return add<RateHandle<Tags>>(std::move(metric), std::move(fixed_tags));
-  }
-
-  template <typename Tags = NoTags>
-  std::shared_ptr<DistributionHandle<Tags>> distribution(
-      Distribution metric, std::vector<std::string> fixed_tags = {}) {
-    return add<DistributionHandle<Tags>>(std::move(metric),
-                                         std::move(fixed_tags));
-  }
-
-  // Removes and returns the series that the handles of `Metric` recorded
-  // since the last call. Forgets the handles that were dropped.
-  template <typename Metric>
-  std::vector<MetricSeries<Metric>> take() {
-    std::vector<MetricSeries<Metric>> series;
-    std::lock_guard<std::mutex> lock{mutex_};
-    auto& handles = std::get<Handles<Metric>>(handles_);
-    for (const auto& weak_handle : handles) {
-      if (const auto handle = weak_handle.lock()) handle->take_series(series);
-    }
-    handles.erase(std::remove_if(handles.begin(), handles.end(),
-                                 [](const auto& weak_handle) {
-                                   return weak_handle.expired();
-                                 }),
-                  handles.end());
-    return series;
-  }
-
- private:
-  template <typename Metric>
-  using Handles = std::vector<std::weak_ptr<details::MetricBase<Metric>>>;
-
-  template <typename Handle, typename Metric>
-  std::shared_ptr<Handle> add(Metric metric,
-                              std::vector<std::string> fixed_tags) {
-    std::shared_ptr<Handle> handle{
-        new Handle{std::move(metric), std::move(fixed_tags)}};
-    std::lock_guard<std::mutex> lock{mutex_};
-    std::get<Handles<Metric>>(handles_).push_back(handle);
-    return handle;
-  }
-
-  std::mutex mutex_;
-  std::tuple<Handles<Counter>, Handles<Rate>, Handles<Distribution>> handles_;
-};
-
-}  // namespace details
 }  // namespace datadog::telemetry

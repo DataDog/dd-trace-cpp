@@ -120,6 +120,18 @@ void capture_product_change(const Product& product) {
              instance());
 }
 
+MetricRegistry* details::metric_registry() {
+  return std::visit(
+      details::Overload{
+          [](std::shared_ptr<Telemetry>& telemetry) -> MetricRegistry* {
+            auto& registry = telemetry->metrics();
+            return registry ? &*registry : nullptr;
+          },
+          [](NoopTelemetry) -> MetricRegistry* { return nullptr; },
+      },
+      instance());
+}
+
 namespace log {
 void warning(std::string message) {
   std::visit(details::Overload{
