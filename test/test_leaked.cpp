@@ -5,7 +5,7 @@ using datadog::common::Leaked;
 
 namespace {
 
-struct alignas(64) DestructionProbe {
+struct DestructionProbe {
   int& number;
   bool& destroyed;
 
@@ -17,8 +17,14 @@ struct alignas(64) DestructionProbe {
   ~DestructionProbe() { destroyed = true; }
 };
 
+struct alignas(64) AlignedProbe {
+  unsigned char bytes[64];
+};
+
 static_assert(sizeof(Leaked<DestructionProbe>) == sizeof(DestructionProbe));
 static_assert(alignof(Leaked<DestructionProbe>) == alignof(DestructionProbe));
+static_assert(sizeof(Leaked<AlignedProbe>) == sizeof(AlignedProbe));
+static_assert(alignof(Leaked<AlignedProbe>) == alignof(AlignedProbe));
 static_assert(std::is_trivially_destructible_v<Leaked<DestructionProbe>>);
 static_assert(!std::is_copy_constructible_v<Leaked<DestructionProbe>>);
 static_assert(!std::is_move_constructible_v<Leaked<DestructionProbe>>);
