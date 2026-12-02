@@ -30,6 +30,17 @@ struct RequestTags {
   }
 };
 
+struct OptionalStringTags {
+  Optional<TagString> rules_version;
+  bool blocked = false;
+
+  static auto tag_fields() {
+    return std::tuple{
+        tag("event_rules_version", &OptionalStringTags::rules_version),
+        tag("blocked", &OptionalStringTags::blocked)};
+  }
+};
+
 // Only the first two values have names.
 enum class Size { small, large, unnamed };
 
@@ -129,6 +140,39 @@ METRIC_HANDLE_TEST("each combination of tag values is a series") {
       });
 }
 
+METRIC_HANDLE_TEST(
+    "optional strings distinguish absent, empty, and nonempty tags") {
+  details::MetricRegistry registry;
+  const auto requests =
+      registry.counter<OptionalStringTags>({"waf.requests", "appsec", true});
+  requests->record({}, 1);
+  requests->record({TagString{}, false}, 2);
+  requests->record({TagString{"1.18.2"}, false}, 3);
+  requests->record({TagString{"1.18.2"}, true}, 4);
+  requests->record({TagString{"1.18.2"}, false}, 5);
+
+  using Counts = std::map<std::vector<std::string>, std::uint64_t>;
+  CHECK(by_tags(registry.take<Counter>()) ==
+        Counts{
+            {{"blocked:false"}, 1},
+            {{"event_rules_version:", "blocked:false"}, 2},
+            {{"event_rules_version:1.18.2", "blocked:false"}, 8},
+            {{"event_rules_version:1.18.2", "blocked:true"}, 4},
+        });
+}
+
+METRIC_HANDLE_TEST("a registry collects counters with different tag structs") {
+  details::MetricRegistry registry;
+  const auto sizes = registry.counter<SizeTags>({"sizes", "appsec", true});
+  const auto levels = registry.counter<LevelTags>({"levels", "appsec", true});
+  sizes->record({Size::small}, 2);
+  levels->record({Level::high}, 3);
+
+  using Counts = std::map<std::vector<std::string>, std::uint64_t>;
+  CHECK(by_tags(registry.take<Counter>()) ==
+        Counts{{{"size:small"}, 2}, {{"level:high"}, 3}});
+}
+
 METRIC_HANDLE_TEST("a dropped handle is forgotten") {
   details::MetricRegistry registry;
   auto requests =
@@ -159,7 +203,7 @@ METRIC_HANDLE_TEST("a distribution has one sketch per series") {
   tags.blocked = true;
   duration->record(tags, 7);
 
-  using Sketches = std::map<std::vector<std::string>, EncodedSketch>;
+  using Sketches = std::map<std::vector<std::string>, EncodedDDSketch>;
   CHECK(by_tags(registry.take<Distribution>()) ==
         Sketches{
             {{"rules_version:", "blocked:false"}, sketch_of({100, 250})},
