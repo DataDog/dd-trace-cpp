@@ -9,6 +9,7 @@
 #include <datadog/trace_id.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,6 +22,9 @@ struct ExtractedData {
   Optional<std::uint64_t> parent_id;
   Optional<std::string> origin;
   std::vector<std::pair<std::string, std::string>> trace_tags;
+  // Verbatim "x-datadog-tags" header value when all extracted tags were kept
+  // unchanged. Null if any tag was filtered, rewritten, or absent.
+  std::shared_ptr<const std::string> raw_trace_tags;
   Optional<int> sampling_priority;
   // If this `ExtractedData` was created on account of `PropagationStyle::W3C`,
   // then `datadog_w3c_parent_id` contains the parts of the "tracestate"

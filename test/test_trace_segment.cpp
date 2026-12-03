@@ -2,12 +2,14 @@
 #include <datadog/optional.h>
 #include <datadog/platform_util.h>
 #include <datadog/rate.h>
+#include <datadog/tag_propagation.h>
 #include <datadog/tags.h>
 #include <datadog/trace_segment.h>
 #include <datadog/tracer.h>
 #include <datadog/tracer_config.h>
 
 #include <cstdio>
+#include <limits>
 #include <regex>
 #include <string>
 #include <vector>
@@ -624,5 +626,202 @@ TEST_CASE("http.endpoint population") {
     const auto& span = collector->first_span();
     REQUIRE(span.tags.count(tags::http_endpoint) == 1);
     CHECK(span.tags.at(tags::http_endpoint) == "/pre/set");
+  }
+}
+
+TEST_CASE("TraceSegment x-datadog-tags passthrough and invalidation") {
+  TracerConfig config;
+  config.service = "testsvc";
+  const auto collector = std::make_shared<MockCollector>();
+  config.collector = collector;
+  config.logger = std::make_shared<NullLogger>();
+  config.extraction_styles = {PropagationStyle::DATADOG};
+  config.injection_styles = {PropagationStyle::DATADOG};
+
+  SECTION("unchanged _dd.p.* tags are propagated verbatim across injects") {
+    auto finalized = finalize_config(config);
+    REQUIRE(finalized);
+    Tracer tracer{*finalized};
+
+    const std::string raw_tags = "_dd.p.dm=-1,_dd.p.tid=6687f24c00000000";
+    const std::unordered_map<std::string, std::string> headers{
+        {"x-datadog-trace-id", "12345"},
+        {"x-datadog-parent-id", "67890"},
+        {"x-datadog-sampling-priority", "1"},
+        {"x-datadog-tags", raw_tags}};
+    MockDictReader reader{headers};
+    auto span = tracer.extract_span(reader);
+    REQUIRE(span);
+
+    for (int i = 0; i < 3; ++i) {
+      MockDictWriter writer;
+      span->inject(writer);
+      REQUIRE(writer.items.count("x-datadog-tags") == 1);
+      CHECK(writer.items.at("x-datadog-tags") == raw_tags);
+    }
+  }
+
+  SECTION("non-_dd.p. tags and trailing commas are not passed verbatim") {
+    auto finalized = finalize_config(config);
+    REQUIRE(finalized);
+    Tracer tracer{*finalized};
+
+    const std::unordered_map<std::string, std::string> headers{
+        {"x-datadog-trace-id", "12345"},
+        {"x-datadog-parent-id", "67890"},
+        {"x-datadog-sampling-priority", "1"},
+        {"x-datadog-tags", "ignored=1,_dd.p.dm=-1,"}};
+    MockDictReader reader{headers};
+    auto span = tracer.extract_span(reader);
+    REQUIRE(span);
+
+    MockDictWriter writer;
+    span->inject(writer);
+    REQUIRE(writer.items.count("x-datadog-tags") == 1);
+    CHECK(writer.items.at("x-datadog-tags") == "_dd.p.dm=-1");
+  }
+
+  SECTION("override_sampling_priority invalidates cached x-datadog-tags") {
+    auto finalized = finalize_config(config);
+    REQUIRE(finalized);
+    Tracer tracer{*finalized};
+
+    const std::string raw_tags = "_dd.p.dm=-1,_dd.p.custom=abc";
+    const std::unordered_map<std::string, std::string> headers{
+        {"x-datadog-trace-id", "12345"},
+        {"x-datadog-parent-id", "67890"},
+        {"x-datadog-sampling-priority", "1"},
+        {"x-datadog-tags", raw_tags}};
+    MockDictReader reader{headers};
+    auto span = tracer.extract_span(reader);
+    REQUIRE(span);
+
+    // First inject uses verbatim passthrough.
+    {
+      MockDictWriter writer;
+      span->inject(writer);
+      CHECK(writer.items.at("x-datadog-tags") == raw_tags);
+    }
+
+    // Override to USER_KEEP updates _dd.p.dm to -4.
+    span->trace_segment().override_sampling_priority(
+        SamplingPriority::USER_KEEP);
+    {
+      MockDictWriter writer;
+      span->inject(writer);
+      CHECK(writer.items.at("x-datadog-sampling-priority") == "2");
+      CHECK(writer.items.at("x-datadog-tags") ==
+            "_dd.p.dm=-4,_dd.p.custom=abc");
+    }
+
+    // Override to USER_DROP removes _dd.p.dm.
+    span->trace_segment().override_sampling_priority(
+        SamplingPriority::USER_DROP);
+    {
+      MockDictWriter writer;
+      span->inject(writer);
+      CHECK(writer.items.at("x-datadog-sampling-priority") == "-1");
+      CHECK(writer.items.at("x-datadog-tags") == "_dd.p.custom=abc");
+    }
+  }
+
+  SECTION("deferred local sampling decision invalidates cached tags") {
+    auto finalized = finalize_config(config);
+    REQUIRE(finalized);
+    Tracer tracer{*finalized};
+
+    // No x-datadog-sampling-priority -> local decision made on first inject().
+    const std::unordered_map<std::string, std::string> headers{
+        {"x-datadog-trace-id", "12345"},
+        {"x-datadog-parent-id", "67890"},
+        {"x-datadog-tags", "_dd.p.custom=abc"}};
+    MockDictReader reader{headers};
+    auto span = tracer.extract_span(reader);
+    REQUIRE(span);
+
+    MockDictWriter writer;
+    span->inject(writer);
+    REQUIRE(writer.items.count("x-datadog-tags") == 1);
+    const auto decoded = decode_tags(writer.items.at("x-datadog-tags"));
+    REQUIRE(decoded);
+    const auto dm = std::find_if(
+        decoded->begin(), decoded->end(),
+        [](const auto& entry) { return entry.first == "_dd.p.dm"; });
+    CHECK(dm != decoded->end());
+  }
+
+  SECTION("set_source bypasses verbatim cache to include _dd.p.ts") {
+    auto finalized = finalize_config(config);
+    REQUIRE(finalized);
+    Tracer tracer{*finalized};
+
+    const std::unordered_map<std::string, std::string> headers{
+        {"x-datadog-trace-id", "12345"},
+        {"x-datadog-parent-id", "67890"},
+        {"x-datadog-sampling-priority", "1"},
+        {"x-datadog-tags", "_dd.p.dm=-1"}};
+    MockDictReader reader{headers};
+    auto span = tracer.extract_span(reader);
+    REQUIRE(span);
+
+    span->set_source(Source::database_monitoring);
+    MockDictWriter writer;
+    span->inject(writer);
+    REQUIRE(writer.items.count("x-datadog-tags") == 1);
+    CHECK(writer.items.at("x-datadog-tags") ==
+          "_dd.p.dm=-1,_dd.p.ts=" +
+              std::string(to_tag(Source::database_monitoring)));
+  }
+
+  SECTION("passthrough still enforces tags_header_size limit") {
+    config.max_tags_header_size = 16;
+    auto finalized = finalize_config(config);
+    REQUIRE(finalized);
+    Tracer tracer{*finalized};
+
+    const std::unordered_map<std::string, std::string> headers{
+        {"x-datadog-trace-id", "12345"},
+        {"x-datadog-parent-id", "67890"},
+        {"x-datadog-sampling-priority", "1"},
+        {"x-datadog-tags", "_dd.p.dm=-1,_dd.p.custom=toolongvalue"}};
+    MockDictReader reader{headers};
+    {
+      auto span = tracer.extract_span(reader);
+      REQUIRE(span);
+      MockDictWriter writer;
+      span->inject(writer);
+      CHECK(writer.items.count("x-datadog-tags") == 0);
+    }
+
+    REQUIRE(collector->span_count() == 1);
+    const auto& span = collector->first_span();
+    REQUIRE(span.tags.count(tags::internal::propagation_error) == 1);
+    CHECK(span.tags.at(tags::internal::propagation_error) == "inject_max_size");
+  }
+
+  SECTION("numeric headers encode extreme uint64 and negative priority") {
+    auto finalized = finalize_config(config);
+    REQUIRE(finalized);
+    struct FixedIDGenerator : public IDGenerator {
+      TraceID trace_id(const TimePoint&) const override {
+        return TraceID(std::numeric_limits<std::uint64_t>::max());
+      }
+      std::uint64_t span_id() const override {
+        return std::numeric_limits<std::uint64_t>::max();
+      }
+    };
+    Tracer tracer{*finalized, std::make_shared<FixedIDGenerator>()};
+
+    auto span = tracer.create_span();
+    span.trace_segment().override_sampling_priority(
+        SamplingPriority::USER_DROP);
+    MockDictWriter writer;
+    span.inject(writer);
+
+    const std::string max_u64 =
+        std::to_string(std::numeric_limits<std::uint64_t>::max());
+    CHECK(writer.items.at("x-datadog-trace-id") == max_u64);
+    CHECK(writer.items.at("x-datadog-parent-id") == max_u64);
+    CHECK(writer.items.at("x-datadog-sampling-priority") == "-1");
   }
 }
