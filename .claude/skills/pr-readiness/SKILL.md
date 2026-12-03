@@ -79,12 +79,13 @@ must review every line".
 
 Also check:
 
-- **Template:** the PR description keeps the sections of the template, and fills the required ones.
-- **Contributor checklist:** every item is checked (`- [x]`).
+- **Template:** the description follows the template. Missing optional sections is fine. If not,
+  report only: "The PR description should follow the template."
+- **Contributor checklist:** if the checklist is present, every item is checked (`- [x]`).
 - **Automated review:** every review thread opened by a bot (author `__typename` is `Bot`), such
   as Codex or Bits, is resolved.
-- **CI:** count the checks in the `fail` bucket. If there are fewer than 5, list each one with its
-  link. If checks are still pending, say how many.
+- **CI:** for failing checks (`fail` bucket), then for pending checks (`pending` bucket): if there
+  are fewer than 5, list each one with its name and link. Otherwise, give the count.
 - **Tool mentions:** labels and signatures that mention tools, in the description, the commit
   messages (such as `Co-Authored-By` trailers), the code comments, and the GitHub labels.
 
@@ -106,6 +107,9 @@ Quote a short example of each signal. With three or more signals, report it as a
 ## 4. Report
 
 Write the report as a message to the PR author.
+
+Output only this message: nothing before the opening sentence, nothing after the lists. Do not
+mention checks that pass.
 
 Start with exactly:
 
