@@ -10,7 +10,7 @@ struct DestructionProbe {
   bool& destroyed;
 
   DestructionProbe(int& number, bool& destroyed, std::unique_ptr<int> initial)
-      : number(number), destroyed(destroyed) {
+      : number{number}, destroyed{destroyed} {
     number = *initial;
   }
 

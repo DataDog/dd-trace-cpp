@@ -12,7 +12,9 @@ using datadog::tracing::Optional;
 
 namespace {
 
-enum class Step { request_first, request_body };
+using Counts = std::map<std::vector<std::string>, std::uint64_t>;
+
+enum class Step { REQUEST_FIRST, REQUEST_BODY };
 
 std::array<const char*, 2> tag_value_names(Step) {
   return {"req.first", "req.body"};
@@ -42,18 +44,18 @@ struct OptionalStringTags {
 };
 
 // Only the first two values have names.
-enum class Size { small, large, unnamed };
+enum class Size { SMALL, LARGE, UNNAMED };
 
 std::array<const char*, 2> tag_value_names(Size) { return {"small", "large"}; }
 
 struct SizeTags {
-  Size size = Size::small;
+  Size size = Size::SMALL;
 
   static auto tag_fields() { return std::tuple{tag("size", &SizeTags::size)}; }
 };
 
 // A signed enum can hold -1, which has no name.
-enum class Level : int { low, high };
+enum class Level : int { LOW, HIGH };
 
 std::array<const char*, 2> tag_value_names(Level) { return {"low", "high"}; }
 
@@ -78,10 +80,8 @@ struct TooManyTags {
 
 // A handle for TooManyTags would not compile: 65536^5 combinations do not fit
 // in a 64-bit series id.
-static_assert(!details::fits_in_series_id(
-    static_cast<decltype(TooManyTags::tag_fields())*>(nullptr)));
-static_assert(details::fits_in_series_id(
-    static_cast<decltype(RequestTags::tag_fields())*>(nullptr)));
+static_assert(!details::fits_in_series_id<TooManyTags>());
+static_assert(details::fits_in_series_id<RequestTags>());
 
 template <typename Metric>
 std::map<std::vector<std::string>, typename Metric::Value> by_tags(
@@ -124,12 +124,11 @@ METRIC_HANDLE_TEST("each combination of tag values is a series") {
   tags.rules_version = TagString{"1.18.2"};
   requests->record(tags, 1);
   tags.blocked = true;
-  tags.step = Step::request_body;
+  tags.step = Step::REQUEST_BODY;
   requests->record(tags, 1);
   tags.rules_version = TagString{"1.18.2"};  // the same string, interned again
   requests->record(tags, 1);
 
-  using Counts = std::map<std::vector<std::string>, std::uint64_t>;
   CHECK(
       by_tags(registry.take<Counter>()) ==
       Counts{
@@ -151,7 +150,6 @@ METRIC_HANDLE_TEST(
   requests->record({TagString{"1.18.2"}, true}, 4);
   requests->record({TagString{"1.18.2"}, false}, 5);
 
-  using Counts = std::map<std::vector<std::string>, std::uint64_t>;
   CHECK(by_tags(registry.take<Counter>()) ==
         Counts{
             {{"blocked:false"}, 1},
@@ -165,10 +163,9 @@ METRIC_HANDLE_TEST("a registry collects counters with different tag structs") {
   details::MetricRegistry registry;
   const auto sizes = registry.counter<SizeTags>({"sizes", "appsec", true});
   const auto levels = registry.counter<LevelTags>({"levels", "appsec", true});
-  sizes->record({Size::small}, 2);
-  levels->record({Level::high}, 3);
+  sizes->record({Size::SMALL}, 2);
+  levels->record({Level::HIGH}, 3);
 
-  using Counts = std::map<std::vector<std::string>, std::uint64_t>;
   CHECK(by_tags(registry.take<Counter>()) ==
         Counts{{{"size:small"}, 2}, {{"level:high"}, 3}});
 }
@@ -181,7 +178,6 @@ METRIC_HANDLE_TEST("a dropped handle is forgotten") {
   requests = registry.counter({"requests", "tracers", true}, {"version:2"});
   requests->record({}, 1);
 
-  using Counts = std::map<std::vector<std::string>, std::uint64_t>;
   CHECK(by_tags(registry.take<Counter>()) == Counts{{{"version:2"}, 1}});
 }
 
@@ -214,10 +210,9 @@ METRIC_HANDLE_TEST("a distribution has one sketch per series") {
 METRIC_HANDLE_TEST("an enum value without a name is dropped") {
   details::MetricRegistry registry;
   const auto bodies = registry.counter<SizeTags>({"bodies", "appsec", true});
-  bodies->record({Size::large}, 1);
-  bodies->record({Size::unnamed}, 1);
+  bodies->record({Size::LARGE}, 1);
+  bodies->record({Size::UNNAMED}, 1);
 
-  using Counts = std::map<std::vector<std::string>, std::uint64_t>;
   CHECK(by_tags(registry.take<Counter>()) == Counts{{{"size:large"}, 1}});
 }
 
@@ -225,11 +220,10 @@ METRIC_HANDLE_TEST("an optional enum value without a name is dropped") {
   details::MetricRegistry registry;
   const auto hits = registry.counter<LevelTags>({"hits", "appsec", true});
   hits->record({}, 1);
-  hits->record({Level::high}, 1);
+  hits->record({Level::HIGH}, 1);
   hits->record({static_cast<Level>(-1)}, 1);
   hits->record({static_cast<Level>(2)}, 1);
 
-  using Counts = std::map<std::vector<std::string>, std::uint64_t>;
   CHECK(by_tags(registry.take<Counter>()) ==
         Counts{{{}, 1}, {{"level:high"}, 1}});
 }

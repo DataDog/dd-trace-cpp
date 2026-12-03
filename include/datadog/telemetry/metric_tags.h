@@ -2,9 +2,13 @@
 
 // Tag schemas for metric handles.
 //
-// A struct describes the tags. Its static `tag_fields()` returns a
-// `std::tuple` of `tag()` calls, which bind each field to a tag name. String
-// tags come in two kinds:
+// A user-defined struct S describes the tags. Its static `tag_fields()`
+// returns a `std::tuple` of `TagField<S, Count>` objects, one per field.
+// Count is the number of possible encoded values for that field, including
+// absence for optional fields. Build each object with `tag()`, which binds
+// a field to a tag name and deduces S and Count.
+//
+// String tags come in two kinds:
 // * values known in advance: an enum field. `tag_value_names(Enum{})`, found
 //   by argument-dependent lookup, returns a `std::array` with one name per
 //   value, in order.
@@ -84,7 +88,7 @@ template <typename Tags, typename Field>
 class EnumCodec final : public TagCodec<Tags> {
  public:
   EnumCodec(Field Tags::*field, std::vector<std::string> rendered)
-      : field_(field), rendered_(std::move(rendered)) {}
+      : field_{field}, rendered_{std::move(rendered)} {}
 
   std::uint64_t read(const Tags& tags) const override {
     return static_cast<std::uint64_t>(tags.*field_);
@@ -110,7 +114,7 @@ class OptionalEnumCodec final : public TagCodec<Tags> {
 
   OptionalEnumCodec(tracing::Optional<Enum> Tags::*field,
                     std::vector<std::string> rendered)
-      : field_(field), rendered_(std::move(rendered)) {}
+      : field_{field}, rendered_{std::move(rendered)} {}
 
   std::uint64_t read(const Tags& tags) const override {
     const auto& value = tags.*field_;
@@ -121,7 +125,7 @@ class OptionalEnumCodec final : public TagCodec<Tags> {
   }
 
   std::string render(std::uint64_t value) const override {
-    return value == 0 ? std::string() : rendered_[value - 1];
+    return value == 0 ? std::string{} : rendered_[value - 1];
   }
 
  private:
@@ -134,7 +138,7 @@ template <typename Tags>
 class StringCodec final : public TagCodec<Tags> {
  public:
   StringCodec(TagString Tags::*field, std::string name)
-      : field_(field), name_(std::move(name)) {}
+      : field_{field}, name_{std::move(name)} {}
 
   std::uint64_t read(const Tags& tags) const override {
     return (tags.*field_).id();
@@ -156,7 +160,7 @@ class OptionalStringCodec final : public TagCodec<Tags> {
  public:
   OptionalStringCodec(tracing::Optional<TagString> Tags::*field,
                       std::string name)
-      : field_(field), name_(std::move(name)) {}
+      : field_{field}, name_{std::move(name)} {}
 
   std::uint64_t read(const Tags& tags) const override {
     const auto& value = tags.*field_;
@@ -164,7 +168,7 @@ class OptionalStringCodec final : public TagCodec<Tags> {
   }
 
   std::string render(std::uint64_t value) const override {
-    return value == 0 ? std::string() : name_ + ":" + get_tag_string(value - 1);
+    return value == 0 ? std::string{} : name_ + ":" + get_tag_string(value - 1);
   }
 
  private:
@@ -197,7 +201,7 @@ struct TagField {
 
 // True if each combination of the fields' values has its own SeriesId.
 template <typename... Fields>
-constexpr bool fits_in_series_id(const std::tuple<Fields...>*) {
+constexpr bool tuple_fits_in_series_id(const std::tuple<Fields...>*) {
   std::uint64_t combinations = 1;
   for (std::uint64_t count :
        std::initializer_list<std::uint64_t>{Fields::value_count...}) {
@@ -208,6 +212,13 @@ constexpr bool fits_in_series_id(const std::tuple<Fields...>*) {
     combinations *= count;
   }
   return true;
+}
+
+// True if each combination of the tag values of Tags has its own SeriesId.
+template <typename Tags>
+constexpr bool fits_in_series_id() {
+  return tuple_fits_in_series_id(
+      static_cast<decltype(Tags::tag_fields())*>(nullptr));
 }
 
 // Tags of a metric that has only fixed tags.

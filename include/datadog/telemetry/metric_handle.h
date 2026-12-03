@@ -10,8 +10,8 @@
 //     | creates (counter(), rate(), distribution())
 //     v
 //   MetricHandle<Metric, Tags, Store> -|> MetricBase<Metric>
-//     |  (CounterHandle, RateHandle,        | owns metric_, fixed_tags_
-//     |   DistributionHandle)
+//     |  (CounterHandle, RateHandle, DistributionHandle)
+//     | owns metric_, fixed_tags_
 //     | owns tag_codecs_: vector<TagCodecInfo>
 //     |   each entry holds a codec, value count, and stride
 //     |   EnumCodec, OptionalEnumCodec, StringCodec, OptionalStringCodec
@@ -59,7 +59,7 @@ class SeriesIntegers {
   using Value = std::uint64_t;
 
   void record(SeriesId series, std::uint64_t value) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock{mutex_};
     Value& current = values_[series];
     current = additive ? current + value : value;
   }
@@ -67,7 +67,7 @@ class SeriesIntegers {
   std::vector<std::pair<SeriesId, Value>> take() {
     std::unordered_map<SeriesId, Value> taken;
     {
-      std::lock_guard<std::mutex> lock(mutex_);
+      std::lock_guard<std::mutex> lock{mutex_};
       taken.swap(values_);
     }
     return {taken.begin(), taken.end()};
@@ -94,8 +94,7 @@ class SeriesSketches {
   std::unique_ptr<Impl> impl_;
 };
 
-// Everything about a metric handle that depends neither on its Tags type nor
-// on how it stores its values.
+// Collects series from handles with different tag structs and stores.
 template <typename Metric>
 class MetricBase {
  public:
@@ -105,16 +104,6 @@ class MetricBase {
  protected:
   // Handles are not deleted through MetricBase.
   ~MetricBase() = default;
-
-  MetricBase(Metric metric, std::vector<std::string> fixed_tags)
-      : metric_(std::move(metric)), fixed_tags_(std::move(fixed_tags)) {}
-
-  const Metric& metric() const { return metric_; }
-  const std::vector<std::string>& fixed_tags() const { return fixed_tags_; }
-
- private:
-  Metric metric_;
-  std::vector<std::string> fixed_tags_;
 };
 
 // A metric registered with all its tags. Only a `MetricRegistry` creates them.
@@ -122,14 +111,10 @@ class MetricBase {
 // it, and `take()` removes them. `record()` is thread-safe.
 template <typename Metric, typename Tags, typename Store>
 class MetricHandle final : public MetricBase<Metric> {
-  static_assert(
-      fits_in_series_id(static_cast<decltype(Tags::tag_fields())*>(nullptr)),
-      "Too many combinations of tag values for a 64-bit SeriesId");
-  static_assert(
-      std::is_same_v<typename decltype(std::declval<Store&>()
-                                           .take())::value_type::second_type,
-                     typename Metric::Value>,
-      "The store's values must have the metric's Value type");
+  static_assert(fits_in_series_id<Tags>(),
+                "Too many combinations of tag values for a 64-bit SeriesId");
+  static_assert(std::is_same_v<typename Store::Value, typename Metric::Value>,
+                "The store's values must have the metric's Value type");
 
  public:
   void record(const Tags& tags, std::uint64_t value) {
@@ -140,7 +125,7 @@ class MetricHandle final : public MetricBase<Metric> {
 
   void take_series(std::vector<MetricSeries<Metric>>& series) override {
     for (auto& [id, value] : store_.take()) {
-      series.push_back({this->metric(), series_tags(id), std::move(value)});
+      series.push_back({metric_, series_tags(id), std::move(value)});
     }
   }
 
@@ -148,35 +133,33 @@ class MetricHandle final : public MetricBase<Metric> {
   friend class MetricRegistry;
 
   struct TagCodecInfo {
+    TagCodecInfo(std::unique_ptr<const TagCodec<Tags>>&& codec,
+                 std::uint64_t value_count, std::uint64_t stride) noexcept
+        : codec{std::move(codec)}, value_count{value_count}, stride{stride} {}
+
     std::unique_ptr<const TagCodec<Tags>> codec;
     std::uint64_t value_count;
-    // Number of combinations of the values of the tags after this one.
+    // Number of combinations of the values of the tags before this one.
     std::uint64_t stride;
   };
 
   MetricHandle(Metric metric, std::vector<std::string> fixed_tags)
-      : MetricHandle(std::move(metric), std::move(fixed_tags),
-                     Tags::tag_fields()) {}
+      : metric_{std::move(metric)},
+        fixed_tags_{std::move(fixed_tags)},
+        tag_codecs_{make_codecs(Tags::tag_fields())} {}
 
   template <typename... Fields>
-  MetricHandle(Metric metric, std::vector<std::string> fixed_tags,
-               std::tuple<Fields...> fields)
-      : MetricBase<Metric>(std::move(metric), std::move(fixed_tags)),
-        tag_codecs_(codecs(std::move(fields))) {}
-
-  template <typename... Fields>
-  static std::vector<TagCodecInfo> codecs(std::tuple<Fields...> fields) {
+  static std::vector<TagCodecInfo> make_codecs(std::tuple<Fields...> fields) {
     std::vector<TagCodecInfo> codecs;
     codecs.reserve(sizeof...(Fields));
     std::apply(
         [&codecs](auto&... field) {
-          (codecs.push_back({std::move(field.codec), field.value_count, 0}),
+          (codecs.emplace_back(std::move(field.codec), field.value_count, 0),
            ...);
         },
         fields);
     std::uint64_t stride = 1;
-    for (std::size_t index = codecs.size(); index-- > 0;) {
-      TagCodecInfo& codec = codecs[index];
+    for (TagCodecInfo& codec : codecs) {
       codec.stride = stride;
       stride *= codec.value_count;
     }
@@ -196,7 +179,7 @@ class MetricHandle final : public MetricBase<Metric> {
 
   // The fixed tags, then the tags of series `id` that are sent.
   std::vector<std::string> series_tags(SeriesId id) const {
-    std::vector<std::string> tags = this->fixed_tags();
+    std::vector<std::string> tags{fixed_tags_};
     for (const TagCodecInfo& tag : tag_codecs_) {
       const std::uint64_t value = id / tag.stride % tag.value_count;
       std::string rendered = tag.codec->render(value);
@@ -205,6 +188,8 @@ class MetricHandle final : public MetricBase<Metric> {
     return tags;
   }
 
+  Metric metric_;
+  std::vector<std::string> fixed_tags_;
   std::vector<TagCodecInfo> tag_codecs_;
   Store store_;
 };
@@ -260,7 +245,7 @@ class MetricRegistry {
   template <typename Metric>
   std::vector<MetricSeries<Metric>> take() {
     std::vector<MetricSeries<Metric>> series;
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock{mutex_};
     auto& handles = std::get<Handles<Metric>>(handles_);
     for (const auto& weak_handle : handles) {
       if (const auto handle = weak_handle.lock()) handle->take_series(series);
@@ -280,9 +265,9 @@ class MetricRegistry {
   template <typename Handle, typename Metric>
   std::shared_ptr<Handle> add(Metric metric,
                               std::vector<std::string> fixed_tags) {
-    std::shared_ptr<Handle> handle(
-        new Handle(std::move(metric), std::move(fixed_tags)));
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::shared_ptr<Handle> handle{
+        new Handle{std::move(metric), std::move(fixed_tags)}};
+    std::lock_guard<std::mutex> lock{mutex_};
     std::get<Handles<Metric>>(handles_).push_back(handle);
     return handle;
   }
