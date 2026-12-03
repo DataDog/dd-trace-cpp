@@ -101,6 +101,32 @@ std::string sketch_of(std::initializer_list<double> values) {
 
 }  // namespace
 
+METRIC_HANDLE_TEST("tag string views survive table growth") {
+  using datadog::tracing::StringView;
+  static_assert(std::is_same_v<decltype(TagString{}.value()), StringView>);
+
+  const TagString short_string{"stable-view"};
+  const std::string long_value(128, 'x');
+  const TagString long_string{long_value};
+  const StringView short_view = short_string.value();
+  const StringView long_view = long_string.value();
+
+  for (std::size_t index = 0; index < 4096; ++index) {
+    const std::string value = "tag-string-growth-" + std::to_string(index);
+    const TagString added{value};
+    REQUIRE(added.value() == value);
+  }
+
+  CHECK(short_view == "stable-view");
+  CHECK(long_view == long_value);
+  CHECK(short_string.value().data() == short_view.data());
+  CHECK(long_string.value().data() == long_view.data());
+  CHECK(TagString{"stable-view"}.id() == short_string.id());
+  CHECK(TagString{long_value}.id() == long_string.id());
+  CHECK(TagString{}.value().empty());
+  CHECK(details::get_tag_string(TagString::id_count - 1) == "overflow");
+}
+
 METRIC_HANDLE_TEST("a counter without tags has one series") {
   details::MetricRegistry registry;
   const auto requests = registry.counter({"requests", "tracers", true},

@@ -21,17 +21,18 @@ class StringTable {
   }
 
   std::uint16_t intern(tracing::StringView value);
-  std::string get(std::uint16_t id);
+  tracing::StringView get(std::uint16_t id);
 
  private:
   friend class common::Leaked<StringTable>;
 
   StringTable() { add(""); }
-  std::uint16_t add(const std::string& value);
+  std::uint16_t add(std::string value);
 
   std::mutex mutex_;
-  std::vector<std::string> strings_;
   std::unordered_map<std::string, std::uint16_t> ids_;
+  // Views into map keys. Rehashing does not move the keys.
+  std::vector<tracing::StringView> strings_;
 };
 
 }  // namespace
@@ -39,11 +40,13 @@ class StringTable {
 TagString::TagString(tracing::StringView value)
     : id_{StringTable::instance().intern(value)} {}
 
-std::string TagString::value() const { return details::get_tag_string(id_); }
+tracing::StringView TagString::value() const {
+  return details::get_tag_string(id_);
+}
 
 namespace details {
 
-std::string get_tag_string(std::uint64_t id) {
+tracing::StringView get_tag_string(std::uint64_t id) {
   return StringTable::instance().get(static_cast<std::uint16_t>(id));
 }
 
@@ -61,26 +64,31 @@ std::vector<std::string> render_names(
 namespace {
 
 std::uint16_t StringTable::intern(tracing::StringView value) {
-  const std::string key{value};
+  std::string key{value};
   std::lock_guard<std::mutex> lock{mutex_};
   if (const auto found = ids_.find(key); found != ids_.end()) {
     return found->second;
   }
   if (strings_.size() >= overflow_id) return overflow_id;
-  return add(key);
+  return add(std::move(key));
 }
 
-std::string StringTable::get(std::uint16_t id) {
+tracing::StringView StringTable::get(std::uint16_t id) {
   if (id == overflow_id) return "overflow";
   std::lock_guard<std::mutex> lock{mutex_};
-  return id < strings_.size() ? strings_[id] : std::string{};
+  return id < strings_.size() ? strings_[id] : tracing::StringView{};
 }
 
-// Expects the lock to be held, or the table to be under construction.
-std::uint16_t StringTable::add(const std::string& value) {
+// Expects a new value and the lock held, or the table under construction.
+std::uint16_t StringTable::add(std::string value) {
   const auto id = static_cast<std::uint16_t>(strings_.size());
-  strings_.push_back(value);
-  ids_.emplace(value, id);
+  const auto entry = ids_.emplace(std::move(value), id).first;
+  try {
+    strings_.emplace_back(entry->first.data(), entry->first.size());
+  } catch (...) {
+    ids_.erase(entry);
+    throw;
+  }
   return id;
 }
 

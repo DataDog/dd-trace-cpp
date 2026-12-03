@@ -48,8 +48,9 @@ set once and never mutated afterward.
     Each `Tracer` registers/unregisters on construction/destruction. The first `Tracer`'s fields
     win. `service_instance_id` is published only while all live `Tracer`s agree on it.
   - `StringTable::instance()` stores the strings used by telemetry `TagString` values. Adding and
-    reading stored strings are protected by its mutex. The table is never destroyed, so strings
-    remain available during the final telemetry flush.
+    looking up strings are protected by its mutex. Lookups return views into immutable map keys,
+    which remain valid after unlocking and as the table grows. The table is never destroyed, so
+    strings remain available during the final telemetry flush.
 - **Shutdown discipline**. The `DatadogAgent` destructor cancels scheduled tasks and waits for
   outstanding HTTP requests. `ThreadedEventScheduler`'s cancellation closure blocks until any
   in-flight callback finishes. `Curl`'s destructor joins its thread. This avoids callbacks firing

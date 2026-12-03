@@ -53,7 +53,8 @@ class TagString {
   explicit TagString(tracing::StringView value);
 
   std::uint16_t id() const { return id_; }
-  std::string value() const;
+  // The view stays valid until the process exits.
+  tracing::StringView value() const;
 
  private:
   std::uint16_t id_ = 0;
@@ -77,7 +78,7 @@ class TagCodec {
   virtual std::string render(std::uint64_t value) const = 0;
 };
 
-std::string get_tag_string(std::uint64_t id);
+tracing::StringView get_tag_string(std::uint64_t id);
 // "name:value_name" for each value name.
 std::vector<std::string> render_names(
     const std::string& name, const std::vector<std::string>& value_names);
@@ -145,7 +146,9 @@ class StringCodec final : public TagCodec<Tags> {
   }
 
   std::string render(std::uint64_t value) const override {
-    return name_ + ":" + get_tag_string(value);
+    std::string rendered = name_ + ":";
+    tracing::append(rendered, get_tag_string(value));
+    return rendered;
   }
 
  private:
@@ -168,7 +171,10 @@ class OptionalStringCodec final : public TagCodec<Tags> {
   }
 
   std::string render(std::uint64_t value) const override {
-    return value == 0 ? std::string{} : name_ + ":" + get_tag_string(value - 1);
+    if (value == 0) return {};
+    std::string rendered = name_ + ":";
+    tracing::append(rendered, get_tag_string(value - 1));
+    return rendered;
   }
 
  private:
