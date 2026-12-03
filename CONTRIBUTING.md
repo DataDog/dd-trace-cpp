@@ -5,8 +5,9 @@
 Refer to the [documentation](docs) to learn about the architecture of the Datadog C++ Tracer Library
 and its development processes. In particular, review:
 
-- [Conventions](docs/conventions.md)
-- [Development Processes](docs/development.md)
+- [Conventions](docs/conventions.md): C++ compatibility, coding conventions.
+- [Development Processes](docs/development.md): build, test, format, etc.
+- [Design](docs/design.md): architecture and design rationale.
 
 ## Contribution Guidelines
 
