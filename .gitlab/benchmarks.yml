@@ -6,7 +6,7 @@ include:
     file: 'images/templates/gitlab/build-ci-images.template.yml'
 
 .analyzer-settings: &analyzer-settings
-  SIGNIFICANT_IMPACT_THRESHOLD: "5.0"
+  SIGNIFICANT_IMPACT_THRESHOLD: "2.0"
   DISABLE_NHST: "1"
   CI_TYPE: "theoretical"
   MD_REPORT_ONLY_CHANGES: "1"
