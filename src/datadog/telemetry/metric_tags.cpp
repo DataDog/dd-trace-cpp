@@ -54,7 +54,7 @@ std::vector<std::string> render_names(
     const std::string& name, const std::vector<std::string>& value_names) {
   std::vector<std::string> rendered;
   for (const std::string& value_name : value_names) {
-    rendered.push_back(name + ":" + value_name);
+    rendered.push_back(render_tag(name, value_name));
   }
   return rendered;
 }
