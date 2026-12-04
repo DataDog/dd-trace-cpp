@@ -21,6 +21,7 @@ add_executable(tests
     # telemetry test cases
     telemetry/test_configuration.cpp
     telemetry/test_log_binned_distribution.cpp
+    telemetry/test_metric_handle.cpp
     telemetry/test_telemetry.cpp
 
     # test cases
@@ -30,6 +31,7 @@ add_executable(tests
     test_config_manager.cpp
     test_datadog_agent.cpp
     test_glob.cpp
+    test_leaked.cpp
     test_limiter.cpp
     test_msgpack.cpp
     test_otel_process_ctx.cpp
