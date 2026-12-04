@@ -5,8 +5,9 @@
 Refer to the [documentation](docs) to learn about the architecture of the Datadog C++ Tracer Library
 and its development processes. In particular, review:
 
-- [Conventions](docs/conventions.md)
-- [Development Processes](docs/development.md)
+- [Conventions](docs/conventions.md): C++ compatibility, coding conventions.
+- [Development Processes](docs/development.md): build, test, format, etc.
+- [Design](docs/design.md): architecture and design rationale.
 
 ## Contribution Guidelines
 
@@ -43,5 +44,5 @@ When authoring a Pull Request (PR), you must follow these rules:
 ## Pull Request Hygiene
 
 - Draft PRs are not reviewed (unless explicitly requested).
-- PRs not updated within one month of the latest review will be converted to drafts.
-- Draft PRs not updated within three months will be closed.
+- PRs not updated within two weeks of the latest review will be converted to drafts.
+- Draft PRs not updated within two months will be closed.
