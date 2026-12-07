@@ -126,10 +126,12 @@ In each list, put first the items that do not need reading the code.
 Write each item on a single line:
 
 ```markdown
-- "Rule quoted word for word": short evidence.
+- "Rule": short evidence.
 ```
 
-- Drop the final period of the quoted rule.
+- Quote the rule word for word. If it is an item of a nested list, add the subject from its
+  parent item to make a full sentence, such as "The PR description must be written manually".
+  Quote only the breached sentence, and drop its final period.
 - For a check that is not a written rule, state the expectation in one short sentence, without
   quotes.
 - Evidence: a file and line, a short quote, a count, or a link. Omit it, and the colon, when obvious.
@@ -144,7 +146,7 @@ Before requesting a human review, please ensure that your PR complies with the c
 
 Please also check:
 
-- "Must be written manually": the description looks generated, with a file-by-file list of changes, and "comprehensive" and "robust" in the first paragraph.
+- "The PR description must be written manually": the description looks generated, with a file-by-file list of changes, a verification log, and "comprehensive" and "robust" in the first paragraph.
 ```
 
 Keep it short and factual. Do not add a verdict, a score, or a conclusion.
