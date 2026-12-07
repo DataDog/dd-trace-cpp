@@ -200,6 +200,23 @@ jobs:
           files: .coverage/filtered.info
           format: lcov
 
+  # Temporary: checks whether the dd-sts policy rejects non-main runs. Do not merge.
+  probe-dd-sts:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Probe dd-sts exchange
+        id: probe
+        continue-on-error: true
+        uses: ./.github/actions/dd-sts-credentials
+      - name: Report probe outcome
+        env:
+          OUTCOME: ${{ steps.probe.outcome }}
+        run: echo "dd-sts exchange outcome for ${GITHUB_EVENT_NAME} on ${GITHUB_REF} is ${OUTCOME}"
+
   build-system-tests-artifact:
     runs-on: ubuntu-22.04
     steps:
