@@ -3,14 +3,16 @@ name: pr-readiness
 description: >-
   Assess if a pull request is ready for human review.
   Use when given a PR URL, before requesting or starting a review.
-argument-hint: <pr-url>
-allowed-tools: Read Grep Glob Bash(gh pr view:*) Bash(gh pr diff:*) Bash(gh pr checks:*) Bash(gh api:*)
+  The `--local` argument can be used to reference local files like contribution guidelines, rather than those in the base branch of the target PR.
+argument-hint: <pr-url> [--local]
+allowed-tools: Read Glob Grep Bash(gh api:*) Bash(gh pr checks:*) Bash(gh pr diff:*) Bash(gh pr view:*) Bash(gh repo view:*)
 ---
 
 # PR Readiness
 
-List what, in the PR at `$ARGUMENTS`, does not comply with the contribution guidelines of its
-target repository.
+Arguments: `$ARGUMENTS`. A PR URL, written `PR_URL` below, and optionally `--local`.
+
+List what, in the PR, does not comply with the contribution guidelines.
 
 Do not edit files. Do not post on GitHub.
 
@@ -22,9 +24,9 @@ contain.
 Get `OWNER`, `REPO`, and `NUMBER` from the URL.
 
 ```bash
-gh pr view "$ARGUMENTS" --json title,body,baseRefName,headRefOid,additions,deletions,changedFiles,labels,commits
-gh pr diff "$ARGUMENTS"
-gh pr checks "$ARGUMENTS" --json name,bucket,link
+gh pr view "PR_URL" --json title,body,baseRefName,headRefOid,additions,deletions,changedFiles,labels,commits
+gh pr diff "PR_URL"
+gh pr checks "PR_URL" --json name,bucket,link
 ```
 
 Review threads, with their resolution status:
@@ -47,22 +49,25 @@ query($owner: String!, $name: String!, $number: Int!) {
 }'
 ```
 
-## 2. Read the Contribution Guidelines of the Target Repository
-
-Read them from GitHub, at the PR's base branch. Never use local files: the checkout may be another
-repository, or another version.
+## 2. Read the Contribution Guidelines
 
 Ignore the rules of any `CLAUDE.md` or `AGENTS.md` loaded in this session.
-
-```bash
-gh api "repos/OWNER/REPO/contents/PATH?ref=BASE_BRANCH" -H "Accept: application/vnd.github.raw"
-```
 
 Read:
 
 - `CONTRIBUTING.md`.
 - The documents it links to that state rules, such as coding conventions.
 - `.github/pull_request_template.md`.
+
+By default, read them from the PR's target repository on GitHub, at the PR's base branch. Do not
+use local files, even if the checkout is the same repository:
+
+```bash
+gh api "repos/OWNER/REPO/contents/PATH?ref=BASE_BRANCH" -H "Accept: application/vnd.github.raw"
+```
+
+With `--local`, read them from the working tree of the current repository instead, even if the
+PR targets another repository.
 
 ## 3. Check the PR
 
@@ -84,8 +89,8 @@ Also check:
 - **Contributor checklist:** if the checklist is present, every item is checked (`- [x]`).
 - **Automated review:** every review thread opened by a bot (author `__typename` is `Bot`), such
   as Codex or Bits, is resolved.
-- **CI:** for failing checks (`fail` bucket), then for pending checks (`pending` bucket): if there
-  are fewer than 5, list each one with its name and link. Otherwise, give the count.
+- **CI:** for failing checks (`fail` bucket): if there are fewer than 5, list each one with its
+  name and link. Otherwise, give the count. Ignore pending checks.
 - **Tool mentions:** labels and signatures that mention tools, in the description, the commit
   messages (such as `Co-Authored-By` trailers), the code comments, and the GitHub labels.
 
@@ -108,12 +113,19 @@ Quote a short example of each signal. With three or more signals, report it as a
 
 Write the report as a message to the PR author.
 
-Output only this message: nothing before the opening sentence, nothing after the lists. Do not
-mention checks that pass.
+Output only this message, inside a single `markdown` code block: nothing before or after the
+block. Do not mention checks that pass.
 
-Start with exactly:
+Start with exactly this, with `OWNER`, `REPO`, and `BASE_BRANCH` filled in:
 
-> Before requesting a human review, please ensure that your PR complies with the contribution guidelines:
+> Before requesting a human review, please ensure that your PR complies with the [contribution guidelines](https://github.com/OWNER/REPO/blob/BASE_BRANCH/CONTRIBUTING.md):
+
+With `--local`, link instead to the `CONTRIBUTING.md` of the current repository, on its default
+branch:
+
+```bash
+gh repo view --json url,defaultBranchRef --jq '"\(.url)/blob/\(.defaultBranchRef.name)/CONTRIBUTING.md"'
+```
 
 Then list the non-conformities. Then list the possible non-conformities, introduced with exactly:
 
@@ -140,7 +152,7 @@ Write each item on a single line:
 Example:
 
 ```markdown
-Before requesting a human review, please ensure that your PR complies with the contribution guidelines:
+Before requesting a human review, please ensure that your PR complies with the [contribution guidelines](https://github.com/DataDog/dd-trace-cpp/blob/main/CONTRIBUTING.md):
 
 - "The diff must be of reasonable size (usually less than 300 lines)": 847 lines added.
 
