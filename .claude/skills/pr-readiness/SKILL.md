@@ -3,6 +3,7 @@ name: pr-readiness
 description: >-
   Assess if a pull request is ready for human review.
   Use when given a PR URL, before requesting or starting a review.
+  The `--local` argument can be used to reference local files like contribution guidelines, rather than those in the base branch of the target PR.
 argument-hint: <pr-url> [--local]
 allowed-tools: Read Glob Grep Bash(gh api:*) Bash(gh pr checks:*) Bash(gh pr diff:*) Bash(gh pr view:*) Bash(gh repo view:*)
 ---
