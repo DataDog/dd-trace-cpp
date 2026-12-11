@@ -8,6 +8,7 @@
 #include <set>
 #include <vector>
 
+#include "common/no_destructor.h"
 #include "otel_process_ctx.h"
 
 namespace datadog::tracing {
@@ -30,8 +31,8 @@ struct StaticOtelCtxState {
 StaticOtelCtxState& get_otel_ctx_state() {
   // The StaticOtelCtxState singleton is, on purpose, never destroyed, because
   // the Tracer's destructor needs it.
-  static StaticOtelCtxState& state = *new StaticOtelCtxState;
-  return state;
+  static common::NoDestructor<StaticOtelCtxState> state;
+  return *state;
 }
 
 // Removes one registration for `runtime_id` from `state`. Must be called with

@@ -21,6 +21,7 @@ add_executable(tests
     # telemetry test cases
     telemetry/test_configuration.cpp
     telemetry/test_log_binned_distribution.cpp
+    telemetry/test_metric_handle.cpp
     telemetry/test_telemetry.cpp
 
     # test cases
@@ -32,6 +33,7 @@ add_executable(tests
     test_glob.cpp
     test_limiter.cpp
     test_msgpack.cpp
+    test_no_destructor.cpp
     test_otel_process_ctx.cpp
     test_platform_util.cpp
     test_parse_util.cpp
