@@ -68,12 +68,12 @@ jobs:
         run: cd ${BUILD_DIR} && test/tests -r junit -o report.xml
       - name: Get Datadog credentials
         if: ${{ !cancelled() && github.event_name != 'pull_request' }}
-        uses: ./.github/actions/dd-sts-credentials
-        id: dd-sts-credentials
+        uses: ./.github/actions/datadog-credentials
+        id: datadog-credentials
       - name: Upload test report to Datadog
-        if: ${{ !cancelled() && steps.dd-sts-credentials.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.datadog-credentials.outcome == 'success' }}
         env:
-          DD_API_KEY: ${{ steps.dd-sts-credentials.outputs.api_key }}
+          DD_API_KEY: ${{ steps.datadog-credentials.outputs.api_key }}
         run: |
           curl -L --fail "https://github.com/DataDog/datadog-ci/releases/latest/download/datadog-ci_linux-${{ matrix.arch }}" --output "/usr/local/bin/datadog-ci" && chmod +x /usr/local/bin/datadog-ci
           datadog-ci junit upload --service dd-trace-cpp --tags test.source.file:test/*.cpp .build/report.xml
@@ -166,12 +166,12 @@ jobs:
           .\build\test\tests.exe -r junit -o report.xml
       - name: Get Datadog credentials
         if: ${{ !cancelled() && github.event_name != 'pull_request' }}
-        uses: ./.github/actions/dd-sts-credentials
-        id: dd-sts-credentials
+        uses: ./.github/actions/datadog-credentials
+        id: datadog-credentials
       - name: Upload test report to Datadog
-        if: ${{ !cancelled() && steps.dd-sts-credentials.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.datadog-credentials.outcome == 'success' }}
         env:
-          DD_API_KEY: ${{ steps.dd-sts-credentials.outputs.api_key }}
+          DD_API_KEY: ${{ steps.datadog-credentials.outputs.api_key }}
         run: |
           Invoke-WebRequest -Uri "https://github.com/DataDog/datadog-ci/releases/latest/download/datadog-ci_win-x64" -OutFile "datadog-ci.exe"
           ./datadog-ci.exe junit upload --service dd-trace-cpp --tags test.source.file:test/*.cpp report.xml
@@ -190,13 +190,13 @@ jobs:
       - run: bin/test --coverage --verbose
       - name: Get Datadog credentials
         if: success() && github.event_name != 'pull_request'
-        uses: ./.github/actions/dd-sts-credentials
-        id: dd-sts-credentials
+        uses: ./.github/actions/datadog-credentials
+        id: datadog-credentials
       - name: Upload code coverage report to Datadog
-        if: success() && steps.dd-sts-credentials.outcome == 'success'
+        if: success() && steps.datadog-credentials.outcome == 'success'
         uses: DataDog/coverage-upload-github-action@d9548b1c3c4ab639d5d3ab29a1508af188975f77 # v1.0.5
         with:
-          api_key: ${{ steps.dd-sts-credentials.outputs.api_key }}
+          api_key: ${{ steps.datadog-credentials.outputs.api_key }}
           files: .coverage/filtered.info
           format: lcov
 

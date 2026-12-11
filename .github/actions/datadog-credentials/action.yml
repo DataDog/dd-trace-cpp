@@ -1,0 +1,17 @@
+name: "Get Datadog credentials"
+description: "Exchange the workflow's OIDC token for a Datadog API key via Datadog Workload Identity Federation (WIF)"
+
+outputs:
+  api_key:
+    description: "Datadog API key"
+    value: ${{ steps.datadog-wif.outputs.api_key }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: datadog-wif
+      uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
+      with:
+        org_uuid: 8dee7c38-00cb-11ea-a77b-8b5a08d3b091 # Datadog HQ
+        site: datadoghq.com
+        exchange_retries: 5
