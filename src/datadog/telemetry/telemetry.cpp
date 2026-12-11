@@ -1,7 +1,7 @@
 #include <datadog/optional.h>
 #include <datadog/telemetry/telemetry.h>
 
-#include "common/leaked.h"
+#include "common/no_destructor.h"
 #include "telemetry_impl.h"
 
 namespace datadog::telemetry {
@@ -55,7 +55,7 @@ TelemetryProxy& instance(
     const tracing::Optional<TelemetryParameters>& init = tracing::nullopt) {
   // This singleton is never destroyed on purpose because the Tracer's
   // destructor needs it.
-  static common::Leaked<TelemetryProxy> telemetry{make_telemetry(init)};
+  static common::NoDestructor<TelemetryProxy> telemetry{make_telemetry(init)};
   return *telemetry;
 }
 

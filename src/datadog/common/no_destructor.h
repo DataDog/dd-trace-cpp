@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <new>
 #include <utility>
 
@@ -8,17 +9,17 @@ namespace datadog::common {
 // Stores an object in place and never calls its destructor.
 // Use static storage to keep it alive through process shutdown.
 template <typename T>
-class Leaked {
+class NoDestructor {
  public:
   template <typename... Args>
-  explicit Leaked(Args&&... args) {
+  explicit NoDestructor(Args&&... args) {
     ::new (static_cast<void*>(storage_)) T(std::forward<Args>(args)...);
   }
 
-  Leaked(const Leaked&) = delete;
-  Leaked& operator=(const Leaked&) = delete;
-  Leaked(Leaked&&) = delete;
-  Leaked& operator=(Leaked&&) = delete;
+  NoDestructor(const NoDestructor&) = delete;
+  NoDestructor& operator=(const NoDestructor&) = delete;
+  NoDestructor(NoDestructor&&) = delete;
+  NoDestructor& operator=(NoDestructor&&) = delete;
 
   T* get() { return std::launder(reinterpret_cast<T*>(storage_)); }
   const T* get() const {
@@ -31,7 +32,7 @@ class Leaked {
   const T* operator->() const { return get(); }
 
  private:
-  alignas(T) unsigned char storage_[sizeof(T)];
+  alignas(T) std::byte storage_[sizeof(T)];
 };
 
 }  // namespace datadog::common

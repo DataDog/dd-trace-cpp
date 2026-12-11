@@ -13,9 +13,8 @@ set once and never mutated afterward.
   - `SpanSampler::SynchronizedLimiter`
   - `StringTable` (internal to `metric_tags.cpp`)
   - `Telemetry`
-  - `telemetry::details::MetricRegistry`
-  - `telemetry::details::SeriesIntegers`
-  - `telemetry::details::SeriesSketches`
+  - Telemetry metric handles in `telemetry::details`: `MetricRegistry`, `SeriesIntegers` and
+    `SeriesSketches`
   - `ThreadedEventScheduler`
   - `TraceSampler`
   - `TraceSegment`
@@ -35,9 +34,6 @@ set once and never mutated afterward.
   `Curl`/`ThreadedEventScheduler`) strictly after `fork()`.
 - **`Collector` sharing across multiple `Tracer`s**. This is the intended way to fan many
   threads/`Tracer`s into one flush pipeline. This is synchronized via `DatadogAgent`'s own mutex.
-- **Telemetry metric handles**. Registering handles and collecting their series lock the
-  `MetricRegistry`. Recording a value locks only the handle's store (`SeriesIntegers` or
-  `SeriesSketches`). Collection also locks each store while taking its values.
 - **Four process-wide singletons, exceptions to the independence of `Tracer`s**:
   - `telemetry::instance()`: the first `Tracer` (of the process) configures the `Telemetry` used by
     all `Tracers`.
@@ -47,10 +43,8 @@ set once and never mutated afterward.
   - `OtelCtxRegistration` is a mutex-guarded singleton publishing the OpenTelemetry process context.
     Each `Tracer` registers/unregisters on construction/destruction. The first `Tracer`'s fields
     win. `service_instance_id` is published only while all live `Tracer`s agree on it.
-  - `StringTable::instance()` stores the strings used by telemetry `TagString` values. Adding and
-    looking up strings are protected by its mutex. Lookups return views into immutable map keys,
-    which remain valid after unlocking and as the table grows. The table is never destroyed, so
-    strings remain available during the final telemetry flush.
+  - `StringTable::instance()` stores the strings used by telemetry `TagString` values. The table is
+    never destroyed, so strings remain available during the final telemetry flush.
 - **Shutdown discipline**. The `DatadogAgent` destructor cancels scheduled tasks and waits for
   outstanding HTTP requests. `ThreadedEventScheduler`'s cancellation closure blocks until any
   in-flight callback finishes. `Curl`'s destructor joins its thread. This avoids callbacks firing

@@ -2,11 +2,11 @@
 
 // Tag schemas for metric handles.
 //
-// A user-defined struct S describes the tags. Its static `tag_fields()`
-// returns a `std::tuple` of `TagField<S, Count>` objects, one per field.
-// Count is the number of possible encoded values for that field, including
-// absence for optional fields. Build each object with `tag()`, which binds
-// a field to a tag name and deduces S and Count.
+// A user-defined struct Tags describes the tags. Its static `tag_fields()`
+// returns a `std::tuple` of `TagField<Tags, ValueCount>` objects, one per
+// field. ValueCount is the number of encoded values, including absence for
+// optional fields. Build each object with `tag()`, which binds a field to a tag
+// name and deduces Tags and ValueCount.
 //
 // String tags come in two kinds:
 // * values known in advance: an enum field. `tag_value_names(Enum{})`, found
@@ -23,9 +23,6 @@
 // number of tags a metric can have and the more values a tag can have, the
 // more space a tag takes. In practice, the set of tag values is small, because
 // high cardinality tags are rejected for storage out of performance concerns.
-//
-// The `Tags` struct's `tag_fields()` returns `TagField` objects, built by
-// `tag()`. Each one carries the `TagCodec<Tags>` of one field.
 
 #include <datadog/optional.h>
 #include <datadog/string_view.h>
@@ -115,7 +112,7 @@ class EnumCodec final : public TagCodec<Tags> {
   std::vector<std::string> rendered_;
 };
 
-// Codec for an optional enum field. Value 0 is empty and is not sent. Value
+// Codec for an optional enum field. Value 0 is absent and is not sent. Value
 // i + 1 renders as rendered[i]. An enum value without a name reads as
 // `invalid_enum_value`, which is out of range, so its series is dropped.
 template <typename Tags, typename Enum>
@@ -256,7 +253,7 @@ details::TagField<Tags, details::count_enum_values<Enum>()> tag(
       details::render_names(name, details::list_enum_value_names<Enum>()))};
 }
 
-// An empty field is not sent.
+// An absent field is not sent.
 template <typename Tags, typename Enum,
           typename = std::enable_if_t<std::is_enum_v<Enum>>>
 details::TagField<Tags, details::count_enum_values<Enum>() + 1> tag(

@@ -31,9 +31,9 @@ add_executable(tests
     test_config_manager.cpp
     test_datadog_agent.cpp
     test_glob.cpp
-    test_leaked.cpp
     test_limiter.cpp
     test_msgpack.cpp
+    test_no_destructor.cpp
     test_otel_process_ctx.cpp
     test_platform_util.cpp
     test_parse_util.cpp

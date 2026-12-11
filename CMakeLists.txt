@@ -184,7 +184,6 @@ target_sources(dd-trace-cpp-objects
       include/datadog/version.h
   PRIVATE
     src/datadog/common/hash.cpp
-    src/datadog/common/leaked.h
     src/datadog/telemetry/configuration.cpp
     src/datadog/telemetry/log_bin_index.cpp
     src/datadog/telemetry/log_binned_distribution.cpp

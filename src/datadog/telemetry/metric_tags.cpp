@@ -3,7 +3,7 @@
 #include <mutex>
 #include <unordered_map>
 
-#include "common/leaked.h"
+#include "common/no_destructor.h"
 
 namespace datadog::telemetry {
 namespace {
@@ -16,7 +16,7 @@ class StringTable {
  public:
   static StringTable& instance() {
     // The final flush can run after other statics are destroyed.
-    static common::Leaked<StringTable> table;
+    static common::NoDestructor<StringTable> table;
     return *table;
   }
 
@@ -24,7 +24,7 @@ class StringTable {
   tracing::StringView get(std::uint16_t id);
 
  private:
-  friend class common::Leaked<StringTable>;
+  friend class common::NoDestructor<StringTable>;
 
   StringTable() { add(""); }
   std::uint16_t add(std::string value);
