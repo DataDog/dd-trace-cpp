@@ -87,6 +87,7 @@ class TraceSegment {
   HttpEndpointCalculationMode resource_renaming_mode_;
 
   bool tracing_enabled_;
+  std::shared_ptr<const std::string> encoded_trace_tags_;
 
  public:
   TraceSegment(const std::shared_ptr<Logger>& logger,
@@ -106,7 +107,8 @@ class TraceSegment {
                Optional<std::string> additional_datadog_w3c_tracestate,
                std::unique_ptr<SpanData> local_root,
                HttpEndpointCalculationMode resource_renaming_mode,
-               bool tracing_enabled = true);
+               bool tracing_enabled = true,
+               std::shared_ptr<const std::string> encoded_trace_tags = nullptr);
 
   const SpanDefaults& defaults() const;
   const Optional<std::string>& hostname() const;
