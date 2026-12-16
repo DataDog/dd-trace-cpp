@@ -1,7 +1,6 @@
 #pragma once
 
 #include <datadog/clock.h>
-#include <datadog/config.h>
 #include <datadog/event_scheduler.h>
 #include <datadog/http_client.h>
 #include <datadog/logger.h>
@@ -10,7 +9,6 @@
 #include <datadog/tracer_signature.h>
 
 #include <memory>
-#include <vector>
 
 // Telemetry functions are responsibles for handling internal telemetry data to
 // track Datadog product usage. It _can_ collect and report logs and metrics.
@@ -23,7 +21,7 @@ namespace datadog::telemetry {
 // started. The telemetry module is running for the entire lifecycle of the
 // application.
 //
-// NOTE: Make sure to call `init` before calling any of the other telemetry
+// IMPORTANT: Make sure to call `init` before calling any of the other telemetry
 // functions.
 void init(FinalizedConfiguration configuration,
           std::shared_ptr<tracing::Logger> logger,
