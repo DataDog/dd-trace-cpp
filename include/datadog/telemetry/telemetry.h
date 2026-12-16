@@ -23,10 +23,6 @@ namespace datadog::telemetry {
 // started. The telemetry module is running for the entire lifecycle of the
 // application.
 //
-// @param configuration The finalized configuration settings.
-// @param logger User logger instance.
-// @param metrics A vector user metrics to report.
-//
 // NOTE: Make sure to call `init` before calling any of the other telemetry
 // functions.
 void init(FinalizedConfiguration configuration,
@@ -68,8 +64,8 @@ void shutdown();
 // This function is responsible for sending reported configuration changes
 // reported by `capture_configuration_change`.
 //
-// @note This function should be called _AFTER_ all configuration changes are
-// captures by `capture_configuration_change`.
+// This function should be called _AFTER_ all configuration changes are captures
+// by `capture_configuration_change`.
 void send_configuration_change();
 
 // Captures a change in the application's configuration.
@@ -78,9 +74,7 @@ void send_configuration_change();
 // configuration. It takes a vector of new configuration metadata as a
 // parameter, which contains the updated settings.
 //
-// @param new_configuration A vector containing the new configuration metadata.
-//
-// @note This function should be invoked whenever there is a change in the
+// This function should be invoked whenever there is a change in the
 // configuration.
 void capture_configuration_change(
     const std::vector<tracing::ConfigMetadata>& new_configuration);
@@ -92,27 +86,18 @@ void capture_configuration_change(
 // heartbeat. If a product changes several times before that, only its latest
 // state is sent.
 //
-// @param product The new state of the product. Its `configurations` field is
-// not sent.
+// `product` is the new state of the product. Its `configurations` field is not
+// sent.
 void capture_product_change(const Product& product);
 
-// The `log` namespace provides functions for reporting logs.
 namespace log {
-// Report internal warning message to Datadog.
-//
-// @param message The warning message to log.
+
 void warning(std::string message);
 
-// Report internal error message to Datadog.
-//
-// @param message The error message.
 void error(std::string message);
 
-// Report internal error message to Datadog.
-//
-// @param message The error message.
-// @param stacktrace Stacktrace leading to the error.
 void error(std::string message, std::string stacktrace);
+
 }  // namespace log
 
 // The `counter` namespace provides functions to track values.
@@ -121,39 +106,16 @@ void error(std::string message, std::string stacktrace);
 // processed every 10 seconds.
 namespace counter {
 
-// Increments the specified counter by 1.
-//
-// @param `counter` the counter to increment.
 void increment(const Counter& counter);
 
-// Increments the specified counter by 1.
-//
-// @param `counter` the counter to increment.
-// @param `tags` the distribution tags.
 void increment(const Counter& counter, const std::vector<std::string>& tags);
 
-// Decrements the specified counter by 1.
-//
-// @param `counter` the counter to decrement.
 void decrement(const Counter& counter);
 
-// Decrements the specified counter by 1.
-//
-// @param `counter` the counter to decrement.
-// @param `tags` the distribution tags.
 void decrement(const Counter& counter, const std::vector<std::string>& tags);
 
-// Sets the counter to a specific value.
-//
-// @param `counter` the counter to update.
-// @param `value` the value to assign to the counter.
 void set(const Counter& counter, uint64_t value);
 
-// Sets the counter to a specific value.
-//
-// @param `counter` the counter to update.
-// @param `tags` the distribution tags.
-// @param `value` the value to assign to the counter.
 void set(const Counter& counter, const std::vector<std::string>& tags,
          uint64_t value);
 
@@ -164,17 +126,8 @@ void set(const Counter& counter, const std::vector<std::string>& tags,
 // one time interval. For example, the number of requests per second.
 namespace rate {
 
-// Sets the rate to a specific value.
-//
-// @param `rate` the rate to update.
-// @param `value` the value to assign to the counter.
 void set(const Rate& rate, uint64_t value);
 
-// Sets the rate to a specific value.
-//
-// @param `rate` the rate to update.
-// @param `tags` the distribution tags.
-// @param `value` the value to assign to the counter.
 void set(const Rate& rate, const std::vector<std::string>&, uint64_t value);
 
 }  // namespace rate
@@ -184,17 +137,8 @@ void set(const Rate& rate, const std::vector<std::string>&, uint64_t value);
 // payload sizes.
 namespace distribution {
 
-// Adds a value to the distribution.
-//
-// @param `distribution` the distribution to update.
-// @param `value` the value to add to the distribution.
 void add(const Distribution& distribution, uint64_t value);
 
-// Adds a value to the distribution.
-//
-// @param `distribution` the distribution to update.
-// @param `tags` the distribution tags.
-// @param `value` the value to add to the distribution.
 void add(const Distribution& distribution, const std::vector<std::string>& tags,
          uint64_t value);
 
