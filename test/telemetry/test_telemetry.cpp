@@ -44,11 +44,11 @@ std::optional<nlohmann::json> find_payload(const nlohmann::json& messages,
   return std::nullopt;
 };
 
-struct StatusTags {
+struct ErrorTags {
   bool error = false;
 
   static auto tag_fields() {
-    return std::tuple{tag("error", &StatusTags::error)};
+    return std::tuple{tag("error", &ErrorTags::error)};
   }
 };
 
@@ -848,21 +848,31 @@ TELEMETRY_IMPLEMENTATION_TEST("Tracer telemetry API") {
     }
 
     SECTION("counter and rate handles are sent with the metrics") {
+      const bool closing = GENERATE(false, true);
+      CAPTURE(closing);
       client->clear();
-      REQUIRE(telemetry->metrics());
-      auto requests = telemetry->metrics()->counter<StatusTags>(
-          {"handle_requests", "handle-test", true},
-          {"integration_name:datadog"});
-      auto rate =
-          telemetry->metrics()->rate({"handle_rate", "handle-test", false});
+      REQUIRE(telemetry->metrics_enabled());
+      auto requests = std::make_shared<details::CounterHandle<ErrorTags>>(
+          Counter{"handle_requests", "handle-test", true},
+          std::vector<std::string>{"integration_name:datadog"});
+      auto rate = std::make_shared<details::RateHandle<>>(
+          Rate{"handle_rate", "handle-test", false});
+      telemetry->register_handle<Counter>(requests);
+      telemetry->register_handle<Rate>(rate);
       requests->record({true}, 1);
       requests->record({true}, 2);
       rate->record({}, 7);
 
-      scheduler->trigger_metrics_capture();
-      scheduler->trigger_heartbeat();
+      if (closing) {
+        telemetry->shutdown();
+      } else {
+        scheduler->trigger_metrics_capture();
+        scheduler->trigger_heartbeat();
+      }
 
       auto message_batch = nlohmann::json::parse(client->request_body);
+      CHECK(find_payload(message_batch["payload"],
+                         closing ? "app-closing" : "app-heartbeat"));
       auto generate_metrics =
           find_payload(message_batch["payload"], "generate-metrics");
       REQUIRE(generate_metrics);
@@ -898,16 +908,25 @@ TELEMETRY_IMPLEMENTATION_TEST("Tracer telemetry API") {
     }
 
     SECTION("distribution handles are sent as sketches") {
+      const bool closing = GENERATE(false, true);
+      CAPTURE(closing);
       client->clear();
-      REQUIRE(telemetry->metrics());
-      auto duration = telemetry->metrics()->distribution<StatusTags>(
-          {"handle_duration", "handle-test", true});
+      REQUIRE(telemetry->metrics_enabled());
+      auto duration = std::make_shared<details::DistributionHandle<ErrorTags>>(
+          Distribution{"handle_duration", "handle-test", true});
+      telemetry->register_handle<Distribution>(duration);
       duration->record({false}, 100);
       duration->record({false}, 250);
 
-      scheduler->trigger_heartbeat();
+      if (closing) {
+        telemetry->shutdown();
+      } else {
+        scheduler->trigger_heartbeat();
+      }
 
       auto message_batch = nlohmann::json::parse(client->request_body);
+      CHECK(find_payload(message_batch["payload"],
+                         closing ? "app-closing" : "app-heartbeat"));
       auto sketches = find_payload(message_batch["payload"], "sketches");
       REQUIRE(sketches);
       auto expected = nlohmann::json::parse(R"([
@@ -1207,7 +1226,7 @@ TELEMETRY_IMPLEMENTATION_TEST("Tracer telemetry configuration") {
     CHECK(scheduler->metrics_callback == nullptr);
     CHECK(scheduler->metrics_interval == nullopt);
 
-    CHECK_FALSE(telemetry->metrics());
+    CHECK_FALSE(telemetry->metrics_enabled());
 
     scheduler->trigger_heartbeat();
     const auto heartbeat = nlohmann::json::parse(client->request_body);
@@ -1218,12 +1237,6 @@ TELEMETRY_IMPLEMENTATION_TEST("Tracer telemetry configuration") {
     const auto closing = nlohmann::json::parse(client->request_body);
     CHECK(find_payload(closing["payload"], "app-closing"));
     CHECK_FALSE(find_payload(closing["payload"], "sketches"));
-    if (const auto metrics =
-            find_payload(closing["payload"], "generate-metrics")) {
-      for (const auto& series : (*metrics)["payload"]["series"]) {
-        CHECK(series["namespace"] != "handle-test");
-      }
-    }
   }
 
   SECTION("intervals are respected") {

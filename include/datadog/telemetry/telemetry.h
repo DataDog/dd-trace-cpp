@@ -5,7 +5,7 @@
 #include <datadog/http_client.h>
 #include <datadog/logger.h>
 #include <datadog/telemetry/configuration.h>
-#include <datadog/telemetry/metric_registry.h>
+#include <datadog/telemetry/metric_handle.h>
 #include <datadog/telemetry/metrics.h>
 #include <datadog/tracer_signature.h>
 
@@ -101,14 +101,21 @@ void error(std::string message, std::string stacktrace);
 
 namespace details {
 
-// The metric registry, or null if telemetry metrics are disabled.
-MetricRegistry* metric_registry();
+bool metrics_enabled();
 
-// Calls `create` with the metric registry or the no-op registry.
-template <typename Create>
-auto create_handle(const Create& create) {
-  if (MetricRegistry* registry = metric_registry()) return create(*registry);
-  return create(NoopMetricRegistry{});
+template <typename Metric>
+void register_handle(std::shared_ptr<MetricBase<Metric>> handle);
+
+template <typename Handle, typename Metric>
+std::shared_ptr<MetricRecorder<typename Handle::Tags>> create_handle(
+    Metric metric, std::vector<std::string> fixed_tags) {
+  if (!metrics_enabled()) {
+    return std::make_shared<NoopMetricRecorder<typename Handle::Tags>>();
+  }
+  std::shared_ptr<Handle> handle =
+      std::make_shared<Handle>(std::move(metric), std::move(fixed_tags));
+  register_handle<Metric>(handle);
+  return handle;
 }
 
 }  // namespace details
@@ -127,10 +134,8 @@ namespace counter {
 template <typename Tags = details::NoTags>
 std::shared_ptr<MetricRecorder<Tags>> create(
     Counter metric, std::vector<std::string> fixed_tags = {}) {
-  return details::create_handle([&](auto&& registry) {
-    return registry.template counter<Tags>(std::move(metric),
-                                           std::move(fixed_tags));
-  });
+  return details::create_handle<details::CounterHandle<Tags>>(
+      std::move(metric), std::move(fixed_tags));
 }
 
 void increment(const Counter& counter);
@@ -161,10 +166,8 @@ namespace rate {
 template <typename Tags = details::NoTags>
 std::shared_ptr<MetricRecorder<Tags>> create(
     Rate metric, std::vector<std::string> fixed_tags = {}) {
-  return details::create_handle([&](auto&& registry) {
-    return registry.template rate<Tags>(std::move(metric),
-                                        std::move(fixed_tags));
-  });
+  return details::create_handle<details::RateHandle<Tags>>(
+      std::move(metric), std::move(fixed_tags));
 }
 
 void set(const Rate& rate, uint64_t value);
@@ -186,10 +189,8 @@ namespace distribution {
 template <typename Tags = details::NoTags>
 std::shared_ptr<MetricRecorder<Tags>> create(
     Distribution metric, std::vector<std::string> fixed_tags = {}) {
-  return details::create_handle([&](auto&& registry) {
-    return registry.template distribution<Tags>(std::move(metric),
-                                                std::move(fixed_tags));
-  });
+  return details::create_handle<details::DistributionHandle<Tags>>(
+      std::move(metric), std::move(fixed_tags));
 }
 
 void add(const Distribution& distribution, uint64_t value);

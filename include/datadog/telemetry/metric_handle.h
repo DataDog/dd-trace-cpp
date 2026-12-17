@@ -7,7 +7,7 @@
 //
 //   MetricRegistry
 //     | holds weak_ptr<MetricBase<Metric>>, one list per metric kind
-//     | creates (counter(), rate(), distribution())
+//     | registers
 //     v
 //   MetricHandle<Metric, Tags, Store> -|> MetricBase<Metric>
 //                                    -|> MetricRecorder<Tags>
@@ -36,8 +36,6 @@
 #include <unordered_map>
 
 namespace datadog::telemetry {
-
-class MetricRegistry;
 
 // Records a point with the metric's tag schema.
 template <typename Tags>
@@ -120,7 +118,7 @@ class MetricBase {
   ~MetricBase() = default;
 };
 
-// A metric registered with all its tags. Only a `MetricRegistry` creates them.
+// A metric registered with all its tags.
 // `Store` keeps the value of each series: `record()` combines a new value into
 // it, and `take()` removes them. `record()` is thread-safe.
 template <typename Metric, typename TagSchema, typename Store>
@@ -133,6 +131,11 @@ class MetricHandle final : public MetricRecorder<TagSchema>,
 
  public:
   using Tags = TagSchema;
+
+  MetricHandle(Metric metric, std::vector<std::string> fixed_tags = {})
+      : metric_{std::move(metric)},
+        fixed_tags_{std::move(fixed_tags)},
+        tag_codecs_{make_codecs(Tags::tag_fields())} {}
 
   void record(const Tags& tags, std::uint64_t value) override {
     if (const auto series = series_id(tags)) {
@@ -147,8 +150,6 @@ class MetricHandle final : public MetricRecorder<TagSchema>,
   }
 
  private:
-  friend class telemetry::MetricRegistry;
-
   struct TagCodecInfo {
     TagCodecInfo(std::unique_ptr<const TagCodec<Tags>>&& codec,
                  std::uint64_t value_count, std::uint64_t stride) noexcept
@@ -159,11 +160,6 @@ class MetricHandle final : public MetricRecorder<TagSchema>,
     // Number of combinations of the values of the tags before this one.
     std::uint64_t stride;
   };
-
-  MetricHandle(Metric metric, std::vector<std::string> fixed_tags)
-      : metric_{std::move(metric)},
-        fixed_tags_{std::move(fixed_tags)},
-        tag_codecs_{make_codecs(Tags::tag_fields())} {}
 
   template <typename... Fields>
   static std::vector<TagCodecInfo> make_codecs(std::tuple<Fields...> fields) {
@@ -211,23 +207,19 @@ class MetricHandle final : public MetricRecorder<TagSchema>,
   Store store_;
 };
 
-}  // namespace details
-
 // Recording a value adds it to the series' count.
-template <typename Tags = details::NoTags>
+template <typename Tags = NoTags>
 using CounterHandle =
-    details::MetricHandle<Counter, Tags,
-                          details::SeriesIntegers</*additive=*/true>>;
+    MetricHandle<Counter, Tags, SeriesIntegers</*additive=*/true>>;
 
 // Recording a value replaces the series' rate.
-template <typename Tags = details::NoTags>
-using RateHandle =
-    details::MetricHandle<Rate, Tags,
-                          details::SeriesIntegers</*additive=*/false>>;
+template <typename Tags = NoTags>
+using RateHandle = MetricHandle<Rate, Tags, SeriesIntegers</*additive=*/false>>;
 
 // Recording a value adds it to the series' sketch.
-template <typename Tags = details::NoTags>
-using DistributionHandle =
-    details::MetricHandle<Distribution, Tags, details::SeriesSketches>;
+template <typename Tags = NoTags>
+using DistributionHandle = MetricHandle<Distribution, Tags, SeriesSketches>;
+
+}  // namespace details
 
 }  // namespace datadog::telemetry

@@ -13,8 +13,8 @@ set once and never mutated afterward.
   - `SpanSampler::SynchronizedLimiter`
   - `StringTable` (internal to `metric_tags.cpp`)
   - `Telemetry`
-  - `telemetry::MetricRegistry`
-  - `telemetry::details::SeriesIntegers` and `telemetry::details::SeriesSketches`
+  - Telemetry metric handles in `telemetry::details`: `MetricRegistry`, `SeriesIntegers` and
+    `SeriesSketches`
   - `ThreadedEventScheduler`
   - `TraceSampler`
   - `TraceSegment`

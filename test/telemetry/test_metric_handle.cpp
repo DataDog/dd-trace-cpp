@@ -1,12 +1,15 @@
-#include <datadog/telemetry/metric_registry.h>
-
 #include <map>
 
 #include "datadog/telemetry/log_binned_distribution.h"
+#include "datadog/telemetry/metric_registry.h"
 #include "test.h"
 
 using namespace datadog::telemetry;
 using datadog::tracing::Optional;
+using details::CounterHandle;
+using details::DistributionHandle;
+using details::MetricRegistry;
+using details::RateHandle;
 
 #define METRIC_HANDLE_TEST(x) TEST_CASE(x, "[telemetry][metric_handle]")
 
@@ -129,8 +132,10 @@ METRIC_HANDLE_TEST("tag string views survive table growth") {
 
 METRIC_HANDLE_TEST("a counter without tags has one series") {
   MetricRegistry registry;
-  const auto requests = registry.counter({"requests", "tracers", true},
-                                         {"integration_name:datadog"});
+  const auto requests = std::make_shared<CounterHandle<>>(
+      Counter{"requests", "tracers", true},
+      std::vector<std::string>{"integration_name:datadog"});
+  registry.add<Counter>(requests);
   requests->record({}, 1);
   requests->record({}, 1);
 
@@ -144,8 +149,10 @@ METRIC_HANDLE_TEST("a counter without tags has one series") {
 
 METRIC_HANDLE_TEST("each combination of tag values is a series") {
   MetricRegistry registry;
-  const auto requests = registry.counter<RequestTags>(
-      {"waf.requests", "appsec", true}, {"waf_version:1.30.1"});
+  const auto requests = std::make_shared<CounterHandle<RequestTags>>(
+      Counter{"waf.requests", "appsec", true},
+      std::vector<std::string>{"waf_version:1.30.1"});
+  registry.add<Counter>(requests);
   RequestTags tags;
   tags.rules_version = TagString{"1.18.2"};
   requests->record(tags, 1);
@@ -168,8 +175,9 @@ METRIC_HANDLE_TEST("each combination of tag values is a series") {
 METRIC_HANDLE_TEST(
     "optional strings distinguish absent, empty, and nonempty tags") {
   MetricRegistry registry;
-  const auto requests =
-      registry.counter<OptionalStringTags>({"waf.requests", "appsec", true});
+  const auto requests = std::make_shared<CounterHandle<OptionalStringTags>>(
+      Counter{"waf.requests", "appsec", true});
+  registry.add<Counter>(requests);
   requests->record({}, 1);
   requests->record({TagString{}, false}, 2);
   requests->record({TagString{"1.18.2"}, false}, 3);
@@ -187,8 +195,12 @@ METRIC_HANDLE_TEST(
 
 METRIC_HANDLE_TEST("a registry collects counters with different tag structs") {
   MetricRegistry registry;
-  const auto sizes = registry.counter<SizeTags>({"sizes", "appsec", true});
-  const auto levels = registry.counter<LevelTags>({"levels", "appsec", true});
+  const auto sizes = std::make_shared<CounterHandle<SizeTags>>(
+      Counter{"sizes", "appsec", true});
+  const auto levels = std::make_shared<CounterHandle<LevelTags>>(
+      Counter{"levels", "appsec", true});
+  registry.add<Counter>(sizes);
+  registry.add<Counter>(levels);
   sizes->record({Size::SMALL}, 2);
   levels->record({Level::HIGH}, 3);
 
@@ -199,9 +211,14 @@ METRIC_HANDLE_TEST("a registry collects counters with different tag structs") {
 METRIC_HANDLE_TEST("a dropped handle is forgotten") {
   MetricRegistry registry;
   auto requests =
-      registry.counter({"requests", "tracers", true}, {"version:1"});
+      std::make_shared<CounterHandle<>>(Counter{"requests", "tracers", true},
+                                        std::vector<std::string>{"version:1"});
+  registry.add<Counter>(requests);
   requests->record({}, 1);
-  requests = registry.counter({"requests", "tracers", true}, {"version:2"});
+  requests =
+      std::make_shared<CounterHandle<>>(Counter{"requests", "tracers", true},
+                                        std::vector<std::string>{"version:2"});
+  registry.add<Counter>(requests);
   requests->record({}, 1);
 
   CHECK(by_tags(registry.take<Counter>()) == Counts{{{"version:2"}, 1}});
@@ -209,7 +226,9 @@ METRIC_HANDLE_TEST("a dropped handle is forgotten") {
 
 METRIC_HANDLE_TEST("a rate keeps its last value") {
   MetricRegistry registry;
-  const auto rate = registry.rate({"spans", "tracers", true});
+  const auto rate =
+      std::make_shared<RateHandle<>>(Rate{"spans", "tracers", true});
+  registry.add<Rate>(rate);
   rate->record({}, 5);
   rate->record({}, 3);
   CHECK(registry.take<Rate>().at(0).value == 3);
@@ -217,8 +236,9 @@ METRIC_HANDLE_TEST("a rate keeps its last value") {
 
 METRIC_HANDLE_TEST("a distribution has one sketch per series") {
   MetricRegistry registry;
-  const auto duration =
-      registry.distribution<RequestTags>({"waf.duration", "appsec", true});
+  const auto duration = std::make_shared<DistributionHandle<RequestTags>>(
+      Distribution{"waf.duration", "appsec", true});
+  registry.add<Distribution>(duration);
   RequestTags tags;
   duration->record(tags, 100);
   duration->record(tags, 250);
@@ -235,7 +255,9 @@ METRIC_HANDLE_TEST("a distribution has one sketch per series") {
 
 METRIC_HANDLE_TEST("an enum value without a name is dropped") {
   MetricRegistry registry;
-  const auto bodies = registry.counter<SizeTags>({"bodies", "appsec", true});
+  const auto bodies = std::make_shared<CounterHandle<SizeTags>>(
+      Counter{"bodies", "appsec", true});
+  registry.add<Counter>(bodies);
   bodies->record({Size::LARGE}, 1);
   bodies->record({Size::UNNAMED}, 1);
 
@@ -244,7 +266,9 @@ METRIC_HANDLE_TEST("an enum value without a name is dropped") {
 
 METRIC_HANDLE_TEST("an optional enum value without a name is dropped") {
   MetricRegistry registry;
-  const auto hits = registry.counter<LevelTags>({"hits", "appsec", true});
+  const auto hits = std::make_shared<CounterHandle<LevelTags>>(
+      Counter{"hits", "appsec", true});
+  registry.add<Counter>(hits);
   hits->record({}, 1);
   hits->record({Level::HIGH}, 1);
   hits->record({static_cast<Level>(-1)}, 1);
