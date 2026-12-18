@@ -24,9 +24,6 @@ update_central_configurations_version_range_v2:
     LANGUAGE_NAME: "cpp"
 
 # Template jobs that ignore SKIP_SHARED_PIPELINE
-deploy_to_reliability_env:
-  rules:
-    - when: never
 
 notify-pipeline-failure:
   rules:
