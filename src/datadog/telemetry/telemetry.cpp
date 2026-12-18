@@ -120,6 +120,32 @@ void capture_product_change(const Product& product) {
              instance());
 }
 
+bool details::metrics_enabled() {
+  return std::visit(details::Overload{
+                        [](std::shared_ptr<Telemetry>& telemetry) {
+                          return telemetry->metrics_enabled();
+                        },
+                        [](NoopTelemetry) { return false; },
+                    },
+                    instance());
+}
+
+template <typename Metric>
+void details::register_handle(std::shared_ptr<MetricBase<Metric>> handle) {
+  std::visit(details::Overload{
+                 [&](std::shared_ptr<Telemetry>& telemetry) {
+                   telemetry->register_handle(std::move(handle));
+                 },
+                 [](NoopTelemetry) {},
+             },
+             instance());
+}
+
+template void details::register_handle(std::shared_ptr<MetricBase<Counter>>);
+template void details::register_handle(std::shared_ptr<MetricBase<Rate>>);
+template void details::register_handle(
+    std::shared_ptr<MetricBase<Distribution>>);
+
 namespace log {
 void warning(std::string message) {
   std::visit(details::Overload{

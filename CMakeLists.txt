@@ -188,6 +188,7 @@ target_sources(dd-trace-cpp-objects
     src/datadog/telemetry/log_bin_index.cpp
     src/datadog/telemetry/log_binned_distribution.cpp
     src/datadog/telemetry/metric_handle.cpp
+    src/datadog/telemetry/metric_registry.h
     src/datadog/telemetry/metric_tags.cpp
     src/datadog/telemetry/telemetry.cpp
     src/datadog/telemetry/telemetry_impl.cpp

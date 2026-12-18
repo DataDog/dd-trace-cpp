@@ -10,6 +10,7 @@
 
 #include <chrono>
 
+#include "base64.h"
 #include "datadog_agent.h"
 #include "platform_util.h"
 
@@ -55,6 +56,23 @@ const telemetry::Distribution bytes_sent{"telemetry_api.bytes", "telemetry",
 namespace {
 
 constexpr std::chrono::steady_clock::duration request_timeout = 2s;
+
+template <typename Values>
+Values take_pending(Values& values, std::mutex& mutex) {
+  Values taken;
+  std::lock_guard lock{mutex};
+  taken.swap(values);
+  return taken;
+}
+
+void append_series_payload(nlohmann::json& batch_payloads,
+                           std::string request_type, nlohmann::json series) {
+  if (series.empty()) return;
+  batch_payloads.emplace_back(nlohmann::json{
+      {"request_type", std::move(request_type)},
+      {"payload", nlohmann::json{{"series", std::move(series)}}},
+  });
+}
 
 HTTPClient::URL make_telemetry_endpoint(HTTPClient::URL url) {
   append(url.path, "/telemetry/proxy/api/v2/apmtelemetry");
@@ -210,6 +228,24 @@ nlohmann::json encode_distributions(
   return j;
 }
 
+nlohmann::json encode_sketches(
+    const std::vector<details::MetricSeries<Distribution>>& distributions) {
+  auto series = nlohmann::json::array();
+  for (const auto& distribution : distributions) {
+    auto encoded = nlohmann::json{
+        {"metric", distribution.metric.name},
+        {"common", distribution.metric.common},
+        {"namespace", distribution.metric.scope},
+        {"sketch_b64", base64_encode(distribution.value)},
+    };
+    if (!distribution.tags.empty()) {
+      encoded.emplace("tags", distribution.tags);
+    }
+    series.emplace_back(std::move(encoded));
+  }
+  return series;
+}
+
 nlohmann::json encode_product(const Product& product) {
   auto encoded = nlohmann::json{
       {"version", product.version},
@@ -246,7 +282,9 @@ Telemetry::Telemetry(FinalizedConfiguration config,
       http_client_(client),
       clock_(std::move(clock)),
       scheduler_(event_scheduler),
-      host_info_(get_host_info()) {}
+      host_info_(get_host_info()) {
+  if (config_.report_metrics) metrics_.emplace();
+}
 
 std::shared_ptr<Telemetry> Telemetry::create(
     FinalizedConfiguration config, TracerSignature tracer_signature,
@@ -267,7 +305,8 @@ void Telemetry::schedule_tasks() {
   tasks_.emplace_back(scheduler_->schedule_recurring_event(
       config_.heartbeat_interval, [weak = weak_from_this()]() {
         if (auto self = weak.lock()) {
-          self->send_payload("app-heartbeat", self->heartbeat_and_telemetry());
+          self->send_payload("app-heartbeat",
+                             self->telemetry_payload("app-heartbeat"));
         }
       }));
 
@@ -371,7 +410,7 @@ void Telemetry::app_closing() {
   // Capture metrics in-between two ticks to be sent with the last payload.
   capture_metrics();
 
-  send_payload("app-closing", app_closing_payload());
+  send_payload("app-closing", telemetry_payload("app-closing"));
   http_client_->drain(clock_().tick + request_timeout);
 }
 
@@ -475,144 +514,57 @@ void Telemetry::send_configuration_change() {
   send_payload("app-client-configuration-change", telemetry_body.dump());
 }
 
-std::string Telemetry::heartbeat_and_telemetry() {
-  auto batch_payloads = nlohmann::json::array();
-
-  auto heartbeat = nlohmann::json::object({
-      {"request_type", "app-heartbeat"},
+std::string Telemetry::telemetry_payload(std::string request_type) {
+  auto batch_payloads = nlohmann::json::array({
+      {{"request_type", request_type}},
   });
-  batch_payloads.emplace_back(std::move(heartbeat));
-  append_product_change(batch_payloads);
+  if (request_type == "app-heartbeat") append_product_change(batch_payloads);
+  append_metrics(batch_payloads);
+  append_distributions(batch_payloads);
+  append_logs(batch_payloads);
 
-  std::unordered_map<MetricContext<Distribution>, std::vector<uint64_t>>
-      distributions;
-  {
-    std::lock_guard lock{distributions_mutex_};
-    std::swap(distributions_, distributions);
-  }
+  auto telemetry_body = generate_telemetry_body("message-batch");
+  telemetry_body["payload"] = std::move(batch_payloads);
+  return telemetry_body.dump();
+}
 
-  std::unordered_map<MetricContext<Counter>, MetricSnapshot> counters_snapshot;
-  {
-    std::lock_guard lock{counter_mutex_};
-    std::swap(counters_snapshot_, counters_snapshot);
-  }
-
-  std::unordered_map<MetricContext<Rate>, MetricSnapshot> rates_snapshot;
-  {
-    std::lock_guard lock{rate_mutex_};
-    std::swap(rates_snapshot_, rates_snapshot);
-  }
+void Telemetry::append_metrics(nlohmann::json& batch_payloads) {
+  const auto counters_snapshot =
+      take_pending(counters_snapshot_, counter_mutex_);
+  const auto rates_snapshot = take_pending(rates_snapshot_, rate_mutex_);
 
   nlohmann::json::array_t metrics = nlohmann::json::array();
   encode_metrics(metrics, counters_snapshot);
   encode_metrics(metrics, rates_snapshot);
-  if (!metrics.empty()) {
-    auto generate_metrics = nlohmann::json::object({
-        {"request_type", "generate-metrics"},
-        {"payload", nlohmann::json::object({
-                        {"series", metrics},
-                    })},
-    });
-    batch_payloads.emplace_back(std::move(generate_metrics));
-  }
-
-  if (auto distributions_series = encode_distributions(distributions);
-      !distributions.empty()) {
-    auto distributions_json = nlohmann::json{
-        {"request_type", "distributions"},
-        {
-            "payload",
-            nlohmann::json{
-                {"series", distributions_series},
-            },
-        },
-    };
-    batch_payloads.emplace_back(std::move(distributions_json));
-  }
-
-  std::vector<telemetry::LogMessage> old_logs;
-  {
-    std::lock_guard lock{log_mutex_};
-    std::swap(old_logs, logs_);
-  }
-
-  if (!old_logs.empty()) {
-    auto encoded_logs = encode_logs(old_logs);
-    assert(!encoded_logs.empty());
-
-    auto logs_payload = nlohmann::json::object({
-        {"request_type", "logs"},
-        {"payload",
-         nlohmann::json{
-             {"logs", encoded_logs},
-         }},
-    });
-
-    batch_payloads.emplace_back(std::move(logs_payload));
-  }
-
-  auto telemetry_body = generate_telemetry_body("message-batch");
-  telemetry_body["payload"] = batch_payloads;
-  auto message_batch_payload = telemetry_body.dump();
-
-  return message_batch_payload;
+  append_series_payload(batch_payloads, "generate-metrics", std::move(metrics));
 }
 
-std::string Telemetry::app_closing_payload() {
-  auto batch_payloads = nlohmann::json::array();
+void Telemetry::append_distributions(nlohmann::json& batch_payloads) {
+  const auto distributions = take_pending(distributions_, distributions_mutex_);
+  append_series_payload(batch_payloads, "distributions",
+                        encode_distributions(distributions));
 
-  auto app_closing = nlohmann::json::object({
-      {"request_type", "app-closing"},
-  });
-  batch_payloads.emplace_back(std::move(app_closing));
-
-  nlohmann::json::array_t metrics = nlohmann::json::array();
-  encode_metrics(metrics, counters_snapshot_);
-  encode_metrics(metrics, rates_snapshot_);
-  if (!metrics.empty()) {
-    auto generate_metrics = nlohmann::json::object({
-        {"request_type", "generate-metrics"},
-        {"payload", nlohmann::json::object({
-                        {"series", metrics},
-                    })},
-    });
-    batch_payloads.emplace_back(std::move(generate_metrics));
+  if (metrics_) {
+    append_series_payload(batch_payloads, "sketches",
+                          encode_sketches(metrics_->take<Distribution>()));
   }
+}
 
-  if (auto distributions_series = encode_distributions(distributions_);
-      !distributions_.empty()) {
-    auto distributions_json = nlohmann::json{
-        {"request_type", "distributions"},
-        {
-            "payload",
-            nlohmann::json{
-                {"series", distributions_series},
-            },
-        },
-    };
-    batch_payloads.emplace_back(std::move(distributions_json));
-  }
+void Telemetry::append_logs(nlohmann::json& batch_payloads) {
+  const std::vector<telemetry::LogMessage> old_logs =
+      take_pending(logs_, log_mutex_);
 
-  if (!logs_.empty()) {
-    auto encoded_logs = encode_logs(logs_);
-    assert(!encoded_logs.empty());
-
+  if (!old_logs.empty()) {
     auto logs_payload = nlohmann::json::object({
         {"request_type", "logs"},
         {"payload",
          nlohmann::json{
-             {"logs", encoded_logs},
+             {"logs", encode_logs(old_logs)},
          }},
     });
 
     batch_payloads.emplace_back(std::move(logs_payload));
   }
-
-  auto telemetry_body = generate_telemetry_body("message-batch");
-  telemetry_body["payload"] = batch_payloads;
-
-  auto message_batch_payload = telemetry_body.dump();
-  return message_batch_payload;
 }
 
 std::string Telemetry::app_started_payload() {
@@ -846,6 +798,18 @@ void Telemetry::capture_metrics() {
   for (auto& [rate, value] : rate_snapshot) {
     auto& rates_snapshots = rates_snapshot_[rate];
     rates_snapshots.emplace_back(std::make_pair(timepoint, value));
+  }
+
+  if (!metrics_) return;
+
+  for (auto& series : metrics_->take<Counter>()) {
+    counters_snapshot_[{series.metric, std::move(series.tags)}].emplace_back(
+        timepoint, series.value);
+  }
+
+  for (auto& series : metrics_->take<Rate>()) {
+    rates_snapshot_[{series.metric, std::move(series.tags)}].emplace_back(
+        timepoint, series.value);
   }
 }
 

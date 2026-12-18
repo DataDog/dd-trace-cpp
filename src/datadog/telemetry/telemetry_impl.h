@@ -5,6 +5,7 @@
 #include <datadog/event_scheduler.h>
 #include <datadog/http_client.h>
 #include <datadog/logger.h>
+#include <datadog/optional.h>
 #include <datadog/telemetry/configuration.h>
 #include <datadog/telemetry/metrics.h>
 #include <datadog/tracer_signature.h>
@@ -16,6 +17,7 @@
 #include "json.hpp"
 #include "log.h"
 #include "metric_context.h"
+#include "metric_registry.h"
 #include "platform_util.h"
 
 namespace datadog::telemetry {
@@ -56,6 +58,9 @@ class Telemetry final : public std::enable_shared_from_this<Telemetry> {
   std::mutex distributions_mutex_;
   std::unordered_map<MetricContext<Distribution>, std::vector<uint64_t>>
       distributions_;
+
+  // The metric handles created with this Telemetry.
+  tracing::Optional<details::MetricRegistry> metrics_;
 
   // Configuration
   std::vector<tracing::ConfigMetadata> configuration_snapshot_;
@@ -146,6 +151,13 @@ class Telemetry final : public std::enable_shared_from_this<Telemetry> {
   void add_datapoint(const Distribution& distribution,
                      const std::vector<std::string>& tags, uint64_t value);
 
+  bool metrics_enabled() const { return metrics_.has_value(); }
+
+  template <typename Metric>
+  void register_handle(std::shared_ptr<details::MetricBase<Metric>> handle) {
+    if (metrics_) metrics_->add(std::move(handle));
+  }
+
  private:
   void app_started();
   void app_closing();
@@ -160,6 +172,9 @@ class Telemetry final : public std::enable_shared_from_this<Telemetry> {
            tracing::Optional<std::string> stacktrace = tracing::nullopt);
 
   void append_product_change(nlohmann::json& batch_payloads);
+  void append_metrics(nlohmann::json& batch_payloads);
+  void append_distributions(nlohmann::json& batch_payloads);
+  void append_logs(nlohmann::json& batch_payloads);
 
   nlohmann::json generate_telemetry_body(std::string request_type);
   nlohmann::json serialize_configuration_field(
@@ -170,15 +185,11 @@ class Telemetry final : public std::enable_shared_from_this<Telemetry> {
   // Constructs an `app-started` message using information provided when
   // constructed and the tracer_config value passed in.
   std::string app_started_payload();
-  // Constructs a messsage-batch containing `app-heartbeat`, and if metrics
-  // have been modified, a `generate-metrics` message.
-  std::string heartbeat_and_telemetry();
+  // Drains pending telemetry into a batch with app-heartbeat or app-closing.
+  std::string telemetry_payload(std::string request_type);
   // Constructs a message-batch containing `app-extended-heartbeat` with the
   // full configuration payload.
   std::string extended_heartbeat_payload();
-  // Constructs a message-batch containing `app-closing`, and if metrics have
-  // been modified, a `generate-metrics` message.
-  std::string app_closing_payload();
 };
 
 }  // namespace datadog::telemetry
