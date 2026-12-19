@@ -41,6 +41,7 @@ add_executable(tests
     test_span.cpp
     test_span_link.cpp
     test_span_sampler.cpp
+    test_tag_propagation.cpp
     test_trace_id.cpp
     test_trace_segment.cpp
     test_tracer_config.cpp

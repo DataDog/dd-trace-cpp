@@ -423,6 +423,7 @@ Expected<Span> Tracer::extract_span(const DictReader& reader,
     if (extant == merged_context.trace_tags.end()) {
       merged_context.trace_tags.emplace_back(tags::internal::trace_id_high,
                                              hex_high);
+      merged_context.raw_trace_tags.reset();
     } else {
       // There is already a `trace_id_high` tag. `hex_high` is its proper
       // value. Check if the extant value is malformed or different from
@@ -433,10 +434,12 @@ Expected<Span> Tracer::extract_span(const DictReader& reader,
         span_data->tags[tags::internal::propagation_error] =
             "malformed_tid " + extant->second;
         extant->second = hex_high;
+        merged_context.raw_trace_tags.reset();
       } else if (*high != span_data->trace_id.high) {
         span_data->tags[tags::internal::propagation_error] =
             "inconsistent_tid " + extant->second;
         extant->second = hex_high;
+        merged_context.raw_trace_tags.reset();
       }
     }
   }
@@ -456,6 +459,7 @@ Expected<Span> Tracer::extract_span(const DictReader& reader,
       found != merged_context.trace_tags.cend()) {
     span_data->tags.emplace(tags::internal::trace_source, found->second);
     merged_context.trace_tags.erase(found);
+    merged_context.raw_trace_tags.reset();
   }
 
   switch (propagation_behavior_extract_) {
@@ -487,7 +491,8 @@ Expected<Span> Tracer::extract_span(const DictReader& reader,
           std::move(merged_context.otel_w3c_tracestate),
           std::move(merged_context.additional_w3c_tracestate),
           std::move(merged_context.additional_datadog_w3c_tracestate),
-          std::move(span_data), resource_renaming_mode_, tracing_enabled_);
+          std::move(span_data), resource_renaming_mode_, tracing_enabled_,
+          std::move(merged_context.raw_trace_tags));
 
       Span span{span_data_ptr, segment,
                 [generator = generator_]() { return generator->span_id(); },

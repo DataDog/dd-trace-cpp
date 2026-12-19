@@ -64,29 +64,19 @@ void append_tag(std::string& serialized_tags, StringView tag_key,
 Expected<std::vector<std::pair<std::string, std::string>>> decode_tags(
     StringView header_value) {
   std::vector<std::pair<std::string, std::string>> tags;
-  tags.reserve(header_value.size());
-
   if (header_value.empty()) return tags;
 
+  constexpr std::size_t max_initial_reserve = 16;
+  const std::size_t comma_count = static_cast<std::size_t>(
+      std::count(header_value.begin(), header_value.end(), ','));
+  tags.reserve(std::min(comma_count + 1, max_initial_reserve));
+
   std::size_t beg = 0;
-  for (std::size_t i = 0; i < header_value.size(); ++i) {
-    if (header_value[i] == ',') {
-      auto result = decode_tag(tags, header_value.substr(beg, i - beg));
-      if (auto* error = result.if_error()) {
-        std::string prefix;
-        prefix += "Error decoding trace tags \"";
-        append(prefix, header_value);
-        prefix += "\": ";
-        return error->with_prefix(prefix);
-      }
-
-      beg = i + 1;
-    }
-  }
-
-  if (beg != header_value.size()) {
-    auto result =
-        decode_tag(tags, header_value.substr(beg, header_value.size() - beg));
+  while (beg < header_value.size()) {
+    const std::size_t comma = header_value.find(',', beg);
+    const std::size_t end =
+        comma == StringView::npos ? header_value.size() : comma;
+    auto result = decode_tag(tags, header_value.substr(beg, end - beg));
     if (auto* error = result.if_error()) {
       std::string prefix;
       prefix += "Error decoding trace tags \"";
@@ -94,6 +84,11 @@ Expected<std::vector<std::pair<std::string, std::string>>> decode_tags(
       prefix += "\": ";
       return error->with_prefix(prefix);
     }
+
+    if (comma == StringView::npos) {
+      break;
+    }
+    beg = comma + 1;
   }
 
   return tags;
@@ -106,6 +101,12 @@ std::string encode_tags(
   if (iter == trace_tags.end()) {
     return result;
   }
+
+  std::size_t total_size = trace_tags.size() - 1;
+  for (const auto& [key, value] : trace_tags) {
+    total_size += key.size() + 1 + value.size();
+  }
+  result.reserve(total_size);
 
   append_tag(result, iter->first, iter->second);
   for (++iter; iter != trace_tags.end(); ++iter) {

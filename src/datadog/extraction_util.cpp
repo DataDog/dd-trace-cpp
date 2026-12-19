@@ -4,6 +4,7 @@
 #include <datadog/trace_source.h>
 
 #include <cstdint>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -33,8 +34,12 @@ void handle_trace_tags(StringView trace_tags, ExtractedData& result,
     return;
   }
 
+  bool verbatim_passthrough = !trace_tags.empty() && trace_tags.back() != ',';
+  result.trace_tags.reserve(maybe_trace_tags->size());
+
   for (auto& [key, value] : *maybe_trace_tags) {
     if (!starts_with(key, "_dd.p.")) {
+      verbatim_passthrough = false;
       continue;
     }
 
@@ -43,6 +48,7 @@ void handle_trace_tags(StringView trace_tags, ExtractedData& result,
       const Optional<std::uint64_t> high = parse_trace_id_high(value);
       if (!high) {
         span_tags[tags::internal::propagation_error] = "malformed_tid " + value;
+        verbatim_passthrough = false;
         continue;
       }
 
@@ -52,10 +58,16 @@ void handle_trace_tags(StringView trace_tags, ExtractedData& result,
         result.trace_id->high = *high;
       }
     } else if (key == tags::internal::trace_source) {
+      verbatim_passthrough = false;
       if (!validate_trace_source(value)) continue;
     }
 
     result.trace_tags.emplace_back(std::move(key), std::move(value));
+  }
+
+  if (verbatim_passthrough) {
+    result.raw_trace_tags = std::make_shared<const std::string>(
+        trace_tags.data(), trace_tags.size());
   }
 }
 

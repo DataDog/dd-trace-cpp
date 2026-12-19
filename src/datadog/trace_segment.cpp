@@ -11,6 +11,7 @@
 #include <datadog/telemetry/telemetry.h>
 #include <datadog/trace_segment.h>
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <charconv>
@@ -55,16 +56,13 @@ int Cache::process_id;
 // `cache_singleton.process_id`.
 Cache cache_singleton;
 
-// Encode the specified `trace_tags`. If the encoded value is not longer than
-// the specified `tags_header_max_size`, then set it as the "x-datadog-tags"
-// header using the specified `writer`. Return true if the encoded value is
-// oversized.
-bool inject_trace_tags(
-    DictWriter& writer,
-    const std::vector<std::pair<std::string, std::string>>& trace_tags,
-    std::size_t tags_header_max_size, Logger& logger) {
-  const std::string encoded_trace_tags = encode_tags(trace_tags);
-
+// If the specified `encoded_trace_tags` is not longer than
+// `tags_header_max_size`, set it as the "x-datadog-tags" header using `writer`.
+// Return true if the encoded value is oversized.
+bool inject_encoded_trace_tags(DictWriter& writer,
+                               StringView encoded_trace_tags,
+                               std::size_t tags_header_max_size,
+                               Logger& logger) {
   if (encoded_trace_tags.size() > tags_header_max_size) {
     std::string message;
     message +=
@@ -82,6 +80,17 @@ bool inject_trace_tags(
     writer.set("x-datadog-tags", encoded_trace_tags);
   }
   return false;
+}
+
+template <typename Integer>
+void set_integer_header(DictWriter& writer, StringView key, Integer value) {
+  std::array<char, 24> buffer;
+  const auto [end, ec] =
+      std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+  assert(ec == std::errc());
+  (void)ec;
+  writer.set(key, StringView(buffer.data(),
+                             static_cast<std::size_t>(end - buffer.data())));
 }
 
 void maybe_calculate_http_endpoint(HttpEndpointCalculationMode renaming_mode,
@@ -226,7 +235,8 @@ TraceSegment::TraceSegment(
     Optional<std::string> additional_datadog_w3c_tracestate,
     std::unique_ptr<SpanData> local_root,
     HttpEndpointCalculationMode resource_renaming_mode,
-    bool apm_tracing_enabled)
+    bool apm_tracing_enabled,
+    std::shared_ptr<const std::string> encoded_trace_tags)
     : logger_(logger),
       collector_(collector),
       trace_sampler_(trace_sampler),
@@ -246,7 +256,8 @@ TraceSegment::TraceSegment(
           std::move(additional_datadog_w3c_tracestate)),
       config_manager_(config_manager),
       resource_renaming_mode_(resource_renaming_mode),
-      tracing_enabled_(apm_tracing_enabled) {
+      tracing_enabled_(apm_tracing_enabled),
+      encoded_trace_tags_(std::move(encoded_trace_tags)) {
   assert(logger_);
   assert(collector_);
   assert(trace_sampler_);
@@ -460,6 +471,7 @@ void TraceSegment::make_sampling_decision_if_null() {
       return;
     }
     trace_tags_.emplace_back(tags::internal::ksr, *rate_string);
+    encoded_trace_tags_.reset();
   }
 }
 
@@ -477,6 +489,7 @@ void TraceSegment::update_decision_maker_trace_tag() {
   if (sampling_decision_->priority <= 0) {
     if (found != trace_tags_.end()) {
       trace_tags_.erase(found);
+      encoded_trace_tags_.reset();
     }
     return;
   }
@@ -488,6 +501,7 @@ void TraceSegment::update_decision_maker_trace_tag() {
   } else {
     found->second = std::move(value);
   }
+  encoded_trace_tags_.reset();
 }
 
 bool TraceSegment::inject(DictWriter& writer, const SpanData& span) {
@@ -504,19 +518,36 @@ bool TraceSegment::inject(DictWriter& writer, const SpanData& span,
 
   // The sampling priority can change (it can be overridden on another thread),
   // and trace tags might change when that happens ("_dd.p.dm").
-  // So, we lock here, make a sampling decision if necessary, and then copy the
-  // decision and trace tags before unlocking.
+  // So, we lock here, make a sampling decision if necessary, and then snapshot
+  // the decision and either the cached encoded tags or the tag vector before
+  // unlocking.
   SamplingDecision sampling_decision;
+  std::shared_ptr<const std::string> cached_encoded_trace_tags;
   std::vector<std::pair<std::string, std::string>> trace_tags;
   Optional<std::string> trace_source_tag;
+  bool use_cached_encoded_tags = false;
+
+  const bool needs_trace_tags_vector =
+      std::find(injection_styles_.begin(), injection_styles_.end(),
+                PropagationStyle::W3C) != injection_styles_.end();
   {
     std::lock_guard<std::mutex> lock(mutex_);
     make_sampling_decision_if_null();
     assert(sampling_decision_);
     sampling_decision = *sampling_decision_;
-    trace_tags = trace_tags_;
-
     trace_source_tag = find_trace_source_tag(spans_.front()->tags);
+
+    if (!trace_source_tag) {
+      if (encoded_trace_tags_) {
+        cached_encoded_trace_tags = encoded_trace_tags_;
+        use_cached_encoded_tags = true;
+      } else if (trace_tags_.empty()) {
+        use_cached_encoded_tags = true;
+      }
+    }
+    if (needs_trace_tags_vector || !use_cached_encoded_tags) {
+      trace_tags = trace_tags_;
+    }
   }
 
   // When tracing (the product) is disabled, skip tracing context propagation
@@ -546,19 +577,31 @@ bool TraceSegment::inject(DictWriter& writer, const SpanData& span,
     trace_tags.emplace_back(tags::internal::trace_source, *trace_source_tag);
   }
 
+  Optional<std::string> freshly_encoded_trace_tags;
+  auto encoded_tags_view = [&]() -> StringView {
+    if (use_cached_encoded_tags) {
+      return cached_encoded_trace_tags ? StringView(*cached_encoded_trace_tags)
+                                       : StringView{};
+    }
+    if (!freshly_encoded_trace_tags) {
+      freshly_encoded_trace_tags = encode_tags(trace_tags);
+    }
+    return *freshly_encoded_trace_tags;
+  };
+
   bool trace_tags_too_large = false;
   for (const auto style : injection_styles_) {
     switch (style) {
       case PropagationStyle::DATADOG:
-        writer.set("x-datadog-trace-id", std::to_string(span.trace_id.low));
-        writer.set("x-datadog-parent-id", std::to_string(span.span_id));
-        writer.set("x-datadog-sampling-priority",
-                   std::to_string(sampling_decision.priority));
+        set_integer_header(writer, "x-datadog-trace-id", span.trace_id.low);
+        set_integer_header(writer, "x-datadog-parent-id", span.span_id);
+        set_integer_header(writer, "x-datadog-sampling-priority",
+                           sampling_decision.priority);
         if (origin_) {
           writer.set("x-datadog-origin", *origin_);
         }
-        if (inject_trace_tags(writer, trace_tags, tags_header_max_size_,
-                              *logger_)) {
+        if (inject_encoded_trace_tags(writer, encoded_tags_view(),
+                                      tags_header_max_size_, *logger_)) {
           trace_tags_too_large = true;
         }
 
@@ -572,13 +615,12 @@ bool TraceSegment::inject(DictWriter& writer, const SpanData& span,
           writer.set("x-b3-traceid", hex_padded(span.trace_id.low));
         }
         writer.set("x-b3-spanid", hex_padded(span.span_id));
-        writer.set("x-b3-sampled",
-                   std::to_string(int(sampling_decision.priority > 0)));
+        writer.set("x-b3-sampled", sampling_decision.priority > 0 ? "1" : "0");
         if (origin_) {
           writer.set("x-datadog-origin", *origin_);
         }
-        if (inject_trace_tags(writer, trace_tags, tags_header_max_size_,
-                              *logger_)) {
+        if (inject_encoded_trace_tags(writer, encoded_tags_view(),
+                                      tags_header_max_size_, *logger_)) {
           trace_tags_too_large = true;
         }
         telemetry::counter::increment(metrics::tracer::trace_context::injected,
