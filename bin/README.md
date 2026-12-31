@@ -11,7 +11,7 @@ This directory contains scripts that are useful during development.
   before pushing changes.
 - [check-format](check-format) verifies that the source code is formatted as
   [format](format) prefers.
-- [check-python](check-python) checks Python code, using mypy.
+- [check-python](check-python) checks Python code with mypy and yapf.
 - [check-tidy](check-tidy) runs clang-tidy.
 - [check-version](check-version) accepts a version string as a command line
   argument (e.g. "v1.2.3") and checks whether the version within the source code
@@ -19,6 +19,7 @@ This directory contains scripts that are useful during development.
 - [cmake-build](cmake-build) builds the library using [CMake](https://cmake.org).
 - [format](format) formats all of the C++ source code using
   [clang-format-14]( https://releases.llvm.org/14.0.0/tools/clang/docs/ClangFormat.html).
+- [format-python](format-python) formats the Python source with yapf.
 - [hasher-example](hasher-example) builds the library, including the [command
   line example](../examples/hasher) program, and then runs the example.
 - [http-server-example](http-server-example) runs the docker compose based [HTTP

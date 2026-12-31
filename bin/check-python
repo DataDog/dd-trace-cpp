@@ -2,6 +2,7 @@
 
 # Check Python code:
 #   - Check type hints with mypy.
+#   - Check formatting with yapf.
 
 set -e
 
@@ -12,4 +13,5 @@ git -c safe.directory='*' ls-files -z --cached --others --exclude-standard '*.py
     xargs -0 bin/run-in-ci-image sh -ec '
         pip install -qq --requirement requirements-dev.txt
         mypy "$@"
+        yapf --diff "$@"
     ' sh
