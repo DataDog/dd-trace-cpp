@@ -31,10 +31,16 @@ bin/check-format
 
 ## Static Analysis
 
-C++ code is analyzed with Clang Tidy. Run it with the following command:
+C++ code is analyzed with Clang Tidy. Run it with:
 
 ```shell
 bin/check-tidy
+```
+
+Python type hints are checked with MyPy. Run it with:
+
+```shell
+bin/check-python
 ```
 
 ## Configuration Keys

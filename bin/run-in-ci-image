@@ -1,0 +1,29 @@
+#!/bin/sh
+#
+# Run a command in the CI image, from the root of the repository.
+# When already in a container, as in CI jobs, run the command directly.
+#
+# Usage: bin/run-in-ci-image COMMAND [ARGUMENT ...]
+
+set -e
+
+CI_IMAGE_BASE=datadog/docker-library:dd-trace-cpp-ci
+# Keep in sync with .github/workflows/*.yml. (and bin/check-tidy)
+CI_IMAGE_COMMIT=23768e9
+
+cd "$(dirname "$0")"/..
+
+if [ -f /.dockerenv ] || [ -n "${KUBERNETES_SERVICE_HOST:-}" ]; then
+    exec "$@"
+fi
+
+case "$(uname -m)" in
+    arm64|aarch64) arch=arm64 ;;
+    *) arch=amd64 ;;
+esac
+
+exec docker run --rm --tty \
+    --platform "linux/$arch" \
+    --volume "$PWD:$PWD" \
+    --workdir "$PWD" \
+    "$CI_IMAGE_BASE-$CI_IMAGE_COMMIT-$arch" "$@"

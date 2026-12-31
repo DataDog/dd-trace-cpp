@@ -1,5 +1,5 @@
-Scripts
-=======
+# Scripts
+
 This directory contains scripts that are useful during development.
 
 - [bazel-build](bazel-build) builds the library using
@@ -11,6 +11,7 @@ This directory contains scripts that are useful during development.
   before pushing changes.
 - [check-format](check-format) verifies that the source code is formatted as
   [format](format) prefers.
+- [check-python](check-python) checks Python code, using mypy.
 - [check-tidy](check-tidy) runs clang-tidy.
 - [check-version](check-version) accepts a version string as a command line
   argument (e.g. "v1.2.3") and checks whether the version within the source code
@@ -29,6 +30,7 @@ This directory contains scripts that are useful during development.
 - [release](release) checks the provided version string (e.g. "v1.2.3") and then
   publishes a "draft" "prerelease" GitHub source release, which you then can
   alter and document in the GitHub web UI.
+- [run-in-ci-image](run-in-ci-image) runs a command in the Docker image used by the CI.
 - [test](test) builds the library, including the [unit tests](test), and then
   runs the unit tests.
 - [with-toolchain](with-toolchain) is a command wrapper that sets the `CC` and
