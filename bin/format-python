@@ -6,8 +6,8 @@ set -e
 
 cd "$(dirname "$0")"/..
 
-# In CI, the repository belongs to another user, hence safe.directory.
-git -c safe.directory='*' ls-files -z --cached --others --exclude-standard '*.py' | \
+# safe.directory is needed in CI where git runs as root
+git -c safe.directory='*' ls-files -z '*.py' | \
     xargs -0 bin/run-in-ci-image sh -ec '
         pip install -qq --requirement requirements-dev.txt
         yapf --in-place "$@"

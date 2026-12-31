@@ -22,7 +22,7 @@ jobs:
         run: bin/with-toolchain llvm cmake . -B ${BUILD_DIR} --preset ci-clang
       - name: clang-tidy
         run: bin/check-tidy
-      - name: Build11
+      - name: Build
         run: cmake --build ${BUILD_DIR} -j --target config-inversion -v
       - name: Verify supported configurations metadata
         run: |
