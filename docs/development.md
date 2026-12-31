@@ -29,12 +29,24 @@ To check formatting without writing files:
 bin/check-format
 ```
 
+To format Python code:
+
+```shell
+bin/format-python
+```
+
 ## Static Analysis
 
-C++ code is analyzed with Clang Tidy. Run it with the following command:
+C++ code is analyzed with Clang Tidy. Run it with:
 
 ```shell
 bin/check-tidy
+```
+
+Python type hints are checked with MyPy, and formatting with `yapf`. Run both with:
+
+```shell
+bin/check-python
 ```
 
 ## Configuration Keys

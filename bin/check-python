@@ -1,0 +1,17 @@
+#!/bin/sh
+
+# Check Python code:
+#   - Check type hints with mypy.
+#   - Check formatting with yapf.
+
+set -e
+
+cd "$(dirname "$0")"/..
+
+# safe.directory is needed in CI where git runs as root
+git -c safe.directory='*' ls-files -z '*.py' | \
+    xargs -0 bin/run-in-ci-image sh -ec '
+        pip install -qq --requirement requirements-dev.txt
+        mypy "$@"
+        yapf --diff "$@"
+    ' sh
