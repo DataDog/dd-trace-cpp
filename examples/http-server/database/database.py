@@ -36,12 +36,12 @@ app = flask.Flask(__name__)
 
 
 @app.route('/')
-def hello():
+def hello() -> str:
     return "Hello, World!"
 
 
 @app.route('/query')
-def query():
+def query() -> flask.typing.ResponseReturnValue:
     request = flask.request
     sql = request.args.get('sql')
     if sql is None:
@@ -55,7 +55,7 @@ def query():
 
 
 @app.route('/execute')
-def execute():
+def execute() -> flask.typing.ResponseReturnValue:
     request = flask.request
     sql = request.args.get('sql')
     if sql is None:
