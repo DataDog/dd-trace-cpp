@@ -43,6 +43,8 @@ variables:
 # The template puts this job in the ci-image stage; run it next to the
 # benchmarks it builds for instead.
 build-benchmark-ci-images:
+  rules:
+    - when: never
   stage: benchmarks
 
 benchmarks:
@@ -51,7 +53,8 @@ benchmarks:
   when: on_success
   tags: ["runner:apm-k8s-tweaked-metal"]
   image: $BENCHMARKS_CI_IMAGE
-  rules: *benchmarks-rules
+  rules:
+    - when: always
   timeout: 15m
   script:
     - bp-runner .gitlab/benchmarks/bp-runner.yml --debug
@@ -77,7 +80,8 @@ benchmarks-pr-comment:
   tags: ["arch:amd64"]
   image: $BENCHMARKS_CI_IMAGE
   timeout: 30m
-  rules: *benchmarks-rules
+  rules:
+    - when: never
   variables:
     # Analyzer settings the PR comment's comparison output depends on.
     <<: *analyzer-settings
@@ -94,7 +98,8 @@ check-big-regressions:
   stage: benchmarks-report
   needs: [ benchmarks ]
   when: on_success
-  rules: *benchmarks-rules
+  rules:
+    - when: never
   tags: ["arch:amd64"]
   image: $BENCHMARKS_CI_IMAGE
   script:
